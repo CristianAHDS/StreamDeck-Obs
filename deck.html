@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="OBS Deck">
+<meta name="format-detection" content="telephone=no">
+<title>OBS Deck</title>
+<!--
+  Escrito de propósito sem recursos modernos (só ES5, XMLHttpRequest, float/table no CSS)
+  para rodar no Safari de iPads antigos (iOS 9, 10, 12...).
+-->
+<style>
+* { margin: 0; padding: 0; -webkit-box-sizing: border-box; box-sizing: border-box; }
+html, body {
+  background: #111214; color: #ececf1;
+  font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  -webkit-user-select: none; user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
+  -webkit-text-size-adjust: 100%;
+}
+body { padding: 14px 8px 28px; }
+
+#status { padding: 0 8px; font-size: 15px; line-height: 22px; color: #9a9aa3; }
+#status .dot { display: inline-block; width: 10px; height: 10px; border-radius: 5px; background: #d64545; margin-right: 8px; }
+#status.ok .dot { background: #3cc46b; }
+
+h2 {
+  clear: both; padding: 18px 8px 6px;
+  font-size: 13px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: #7d7d87;
+}
+.grid { overflow: hidden; }
+.hidden { display: none; }
+
+.btn { float: left; width: 25%; padding: 6px; }
+.face {
+  display: table; table-layout: fixed; width: 100%; height: 112px; overflow: hidden;
+  border-radius: 14px; background: #26272c; border: 2px solid #393a42;
+  -webkit-transition: background-color .15s, border-color .15s, -webkit-transform .08s;
+  transition: background-color .15s, border-color .15s, transform .08s;
+}
+.cell { display: table-cell; vertical-align: middle; text-align: center; padding: 6px 10px; }
+.label { font-size: 19px; font-weight: 700; line-height: 23px; word-wrap: break-word; }
+.sub { font-size: 13px; line-height: 18px; margin-top: 4px; color: #a5a5ae; min-height: 18px; }
+
+.btn.pressed .face { -webkit-transform: scale(.95); transform: scale(.95); background: #34353c; }
+.face.active  { background: #2459c9; border-color: #5a8cff; }
+.face.active .sub { color: #dbe5ff; }
+.face.live    { background: #c62f2f; border-color: #ff6b6b; }
+.face.live .sub { color: #ffe3e3; }
+.face.paused  { background: #8f6400; border-color: #e0a526; }
+.face.paused .sub { color: #fff0cc; }
+.face.muted   { background: #4a1c1f; border-color: #8a3036; color: #e7a4a8; }
+.face.muted .sub { color: #e7a4a8; }
+.face.on .sub { color: #5fd88a; }
+.face.confirm { background: #b37400; border-color: #ffc14d; color: #fff; }
+.face.confirm .sub { color: #fff3d6; }
+.face.off     { opacity: .35; }
+
+body.offline .grid { opacity: .35; }
+
+#toast {
+  position: fixed; left: 16px; right: 16px; bottom: 20px; z-index: 10;
+  padding: 14px 16px; border-radius: 12px; background: #3a2a10; border: 1px solid #c98a1a;
+  color: #ffe2ad; font-size: 16px; text-align: center; display: none;
+}
+#hint { padding: 22px 8px 0; font-size: 13px; color: #6d6d76; text-align: center; }
+
+@media (orientation: portrait) { .btn { width: 33.333%; } }
+@media (max-width: 560px) { .btn { width: 50%; } }
+</style>
+</head>
+<body>
+<div id="status"><span class="dot"></span><span id="statusText">Conectando...</span></div>
+
+<h2>Transmissão</h2>
+<div class="grid" id="controls"></div>
+
+<h2>Cenas</h2>
+<div class="grid" id="scenes"></div>
+
+<h2 id="audioTitle" class="hidden">Áudio</h2>
+<div class="grid" id="audio"></div>
+
+<div id="hint" class="hidden">Dica: no Safari, toque em Compartilhar → “Adicionar à Tela de Início” para abrir em tela cheia.</div>
+<div id="toast"></div>
+
+<script>
+(function () {
+  var state = null;        // último estado recebido do PC
+  var layout = '';         // nomes de cenas/áudios usados para montar os botões
+  var confirming = {};     // botões esperando o segundo toque
+  var sceneButtons = {};
+  var audioButtons = {};
+  var toastTimer = null;
+
+  function $(id) { return document.getElementById(id); }
+
+  function request(method, path, body, done) {
+    var x = new XMLHttpRequest();
+    // o carimbo de tempo evita que Safaris antigos usem resposta em cache
+    x.open(method, path + '?t=' + new Date().getTime(), true);
+    x.timeout = 5000;
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4) return;
+      var data = null;
+      if (x.status === 200) {
+        try { data = JSON.parse(x.responseText); } catch (e) { data = null; }
+      }
+      done(data);
+    };
+    if (body) x.setRequestHeader('Content-Type', 'application/json');
+    x.send(body ? JSON.stringify(body) : null);
+  }
+
+  function poll() {
+    request('GET', '/api/state', null, function (data) {
+      state = data;
+      paint();
+      setTimeout(poll, 1000);
+    });
+  }
+
+  function act(kind, name) {
+    request('POST', '/api/' + kind, { name: name }, function (data) {
+      if (!data) return;
+      if (data.message) toast(data.message);
+      state = data;
+      paint();
+    });
+  }
+
+  function toast(text) {
+    var el = $('toast');
+    el.textContent = text;
+    el.style.display = 'block';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.style.display = 'none'; }, 4000);
+  }
+
+  // Toque rápido no iPad (sem o atraso de 300 ms do clique) e clique normal no PC.
+  function onTap(el, fn) {
+    var touched = false, moved = false, x0 = 0, y0 = 0;
+    el.addEventListener('touchstart', function (e) {
+      touched = true; moved = false;
+      x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
+      el.className = 'btn pressed';
+    }, false);
+    el.addEventListener('touchmove', function (e) {
+      var t = e.touches[0];
+      if (Math.abs(t.clientX - x0) > 10 || Math.abs(t.clientY - y0) > 10) {
+        moved = true; el.className = 'btn';
+      }
+    }, false);
+    el.addEventListener('touchend', function (e) {
+      el.className = 'btn';
+      if (!moved) { e.preventDefault(); fn(); }
+    }, false);
+    el.addEventListener('touchcancel', function () { moved = true; el.className = 'btn'; }, false);
+    el.addEventListener('click', function () { if (!touched) fn(); }, false);
+  }
+
+  function makeButton(grid, fn) {
+    var outer = document.createElement('div'), face = document.createElement('div'),
+        cell = document.createElement('div'), label = document.createElement('div'),
+        sub = document.createElement('div');
+    outer.className = 'btn'; face.className = 'face'; cell.className = 'cell';
+    label.className = 'label'; sub.className = 'sub';
+    cell.appendChild(label); cell.appendChild(sub); face.appendChild(cell); outer.appendChild(face);
+    grid.appendChild(outer);
+    onTap(outer, fn);
+    return { face: face, label: label, sub: sub, drawn: '' };
+  }
+
+  function draw(b, label, sub, cls) {
+    var key = label + '|' + sub + '|' + cls;
+    if (b.drawn === key) return;   // só mexe no DOM se algo mudou
+    b.drawn = key;
+    b.label.textContent = label;
+    b.sub.textContent = sub;
+    b.face.className = 'face ' + cls;
+  }
+
+  // Botões perigosos (transmitir, parar gravação) pedem um segundo toque em até 3 s.
+  function confirmFirst(key, needed, fn) {
+    if (!needed() || confirming[key]) {
+      clearTimeout(confirming[key]);
+      delete confirming[key];
+      fn();
+    } else {
+      confirming[key] = setTimeout(function () { delete confirming[key]; paint(); }, 3000);
+    }
+    paint();
+  }
+
+  var controls = {
+    stream: makeButton($('controls'), function () {
+      confirmFirst('stream', function () { return true; }, function () { act('stream'); });
+    }),
+    record: makeButton($('controls'), function () {
+      confirmFirst('record', function () { return state && state.recording; }, function () { act('record'); });
+    }),
+    pause: makeButton($('controls'), function () {
+      if (state && state.recording) act('pause');
+    })
+  };
+
+  function build(s) {
+    var scenesEl = $('scenes'), audioEl = $('audio');
+    scenesEl.innerHTML = ''; audioEl.innerHTML = '';
+    sceneButtons = {}; audioButtons = {};
+    s.scenes.forEach(function (name) {
+      sceneButtons[name] = makeButton(scenesEl, function () {
+        state.currentScene = name;   // resposta instantânea na tela
+        paint();
+        act('scene', name);
+      });
+    });
+    s.audio.forEach(function (a) {
+      audioButtons[a.name] = makeButton(audioEl, function () {
+        state.audio.forEach(function (x) { if (x.name === a.name) x.muted = !x.muted; });
+        paint();
+        act('mute', a.name);
+      });
+    });
+    $('audioTitle').className = s.audio.length ? '' : 'hidden';
+  }
+
+  function paint() {
+    var s = state, ok = !!(s && s.connected);
+    $('status').className = ok ? 'ok' : '';
+    $('statusText').textContent = ok ? 'Conectado ao OBS'
+      : (s ? 'OBS desconectado: ' + s.error : 'Sem conexão com o PC (o OBS Deck está rodando?)');
+    document.body.className = ok ? '' : 'offline';
+    if (!ok) return;
+
+    var names = s.scenes.join('\n') + '\n\n' + s.audio.map(function (a) { return a.name; }).join('\n');
+    if (names !== layout) { layout = names; build(s); }
+
+    if (confirming.stream) draw(controls.stream, 'Toque de novo', s.streaming ? 'para ENCERRAR a live' : 'para entrar AO VIVO', 'confirm');
+    else if (s.streaming) draw(controls.stream, 'AO VIVO', s.streamTime, 'live');
+    else draw(controls.stream, 'Transmitir', 'fora do ar', '');
+
+    if (confirming.record) draw(controls.record, 'Toque de novo', 'para parar a gravação', 'confirm');
+    else if (s.recording && s.recordPaused) draw(controls.record, 'Pausada', s.recordTime, 'paused');
+    else if (s.recording) draw(controls.record, 'Gravando', s.recordTime, 'live');
+    else draw(controls.record, 'Gravar', 'parado', '');
+
+    if (s.recording && s.recordPaused) draw(controls.pause, 'Retomar', 'gravação pausada', 'paused');
+    else draw(controls.pause, 'Pausar', 'gravação', s.recording ? '' : 'off');
+
+    s.scenes.forEach(function (name) {
+      var on = name === s.currentScene;
+      draw(sceneButtons[name], name, on ? 'no ar' : '', on ? 'active' : '');
+    });
+    s.audio.forEach(function (a) {
+      draw(audioButtons[a.name], a.name, a.muted ? 'MUDO' : 'ligado', a.muted ? 'muted' : 'on');
+    });
+  }
+
+  if ('standalone' in window.navigator && !window.navigator.standalone) $('hint').className = '';
+  poll();
+})();
+</script>
+</body>
+</html>

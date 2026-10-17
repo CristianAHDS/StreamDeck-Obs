@@ -1,0 +1,7 @@
+{
+  "senha": "COLOQUE_A_SENHA_DO_WEBSOCKET_AQUI",
+  "obs_host": "localhost",
+  "obs_porta": 4455,
+  "porta": 8000,
+  "audio": []
+}
