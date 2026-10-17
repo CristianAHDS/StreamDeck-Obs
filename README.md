@@ -28,7 +28,7 @@ Apps como Stream Deck Mobile e Touch Portal pedem versões recentes do iOS. O OB
 
 2. **Baixe o projeto:**
    ```bash
-   git clone https://github.com/SEU_USUARIO/StreamDeck-Obs.git
+   git clone https://github.com/levsan13/StreamDeck-Obs.git
    ```
 
 3. **Coloque a senha:** copie `config.exemplo.json` para `config.json` e troque o valor de `"senha"`. O `config.json` está no `.gitignore`, então sua senha não vai parar no GitHub.
