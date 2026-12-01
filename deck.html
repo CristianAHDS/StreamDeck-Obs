@@ -1379,7 +1379,8 @@
         var buttonIcons = {};
         var visibilityButtons = {};
         var visibilityState = {};
-        var visibilitySources = ['LT | EDITÁVEL', 'LT | ABERTURA'];
+        var visibilitySources = [];
+        var visibilityLoaded = false;
         var settingsCollection = '';
         var settingsImages = {};
         var settingsManualScenes = [];
@@ -3088,6 +3089,16 @@
           sceneButtons = {};
           audioButtons = {};
 
+          if (!visibilityLoaded) {
+            request('GET', '/api/lt-sources', null, function (data) {
+              if (data && data.sources) {
+                visibilitySources = data.sources;
+                visibilityLoaded = true;
+                rebuildVisibility();
+              }
+            });
+          }
+
           var sceneList = s.scenes.slice();
           if (sceneOrder.length > 0) {
             sceneList.sort(function (a, b) {
@@ -3148,6 +3159,14 @@
             addAddControls(audioEl, 'audio', s);
           }
 
+          if (visibilitySources.length > 0) {
+            rebuildVisibility();
+          } else {
+            $('visibility').style.display = 'none';
+          }
+        }
+
+        function rebuildVisibility() {
           var visEl = $('visibility');
           var visTitle = $('visibilityTitle');
           visEl.innerHTML = '';
