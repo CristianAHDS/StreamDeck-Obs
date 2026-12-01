@@ -440,6 +440,31 @@ class OBS:
                     print("toggleVisibility: SetItemEnabled funcionou!")
                     return True, None
                 print("toggleVisibility: SetItemEnabled recusado: %s" % status.get("comment"))
+                if status.get("code") == 204:
+                    # Item pode ser um grupo ou estar dentro de grupo; tenta SetGroupItemEnabled
+                    gp_payload = {
+                        "sceneName": scene_name,
+                        "groupSceneItemId": item_id,
+                        "sceneItemId": item_id,
+                        "sceneItemEnabled": not current_enabled,
+                    }
+                    for gattempt in range(2):
+                        gp = dict(gp_payload)
+                        if gattempt == 1:
+                            gp["sceneItemId"] = str(gp["sceneItemId"])
+                            gp["groupSceneItemId"] = str(gp["groupSceneItemId"])
+                        print("toggleVisibility: tentativa grupo %d com %r" % (gattempt + 1, gp))
+                        try:
+                            gresults = self.batch([("SetGroupItemEnabled", gp)])
+                            gstatus = gresults[0]["requestStatus"]
+                        except Exception as e:
+                            print("toggleVisibility: SetGroupItemEnabled falhou=%s" % str(e))
+                            continue
+                        print("toggleVisibility: SetGroupItemEnabled resultado=%r" % gstatus)
+                        if gstatus.get("result"):
+                            print("toggleVisibility: SetGroupItemEnabled funcionou!")
+                            return True, None
+                        print("toggleVisibility: SetGroupItemEnabled recusado: %s" % gstatus.get("comment"))
 
         # Procura dentro de grupos
         for item in items:
@@ -494,6 +519,30 @@ class OBS:
                         print("toggleVisibility: SetItemEnabled grupo funcionou!")
                         return True, None
                     print("toggleVisibility: SetItemEnabled grupo recusado: %s" % status.get("comment"))
+                    if status.get("code") == 204:
+                        gp_payload = {
+                            "sceneName": scene_name,
+                            "groupSceneItemId": group_item_id,
+                            "sceneItemId": inner_id,
+                            "sceneItemEnabled": not current_enabled,
+                        }
+                        for gattempt in range(2):
+                            gp = dict(gp_payload)
+                            if gattempt == 1:
+                                gp["sceneItemId"] = str(gp["sceneItemId"])
+                                gp["groupSceneItemId"] = str(gp["groupSceneItemId"])
+                            print("toggleVisibility: tentativa grupo %d com %r" % (gattempt + 1, gp))
+                            try:
+                                gresults = self.batch([("SetGroupItemEnabled", gp)])
+                                gstatus = gresults[0]["requestStatus"]
+                            except Exception as e:
+                                print("toggleVisibility: SetGroupItemEnabled grupo falhou=%s" % str(e))
+                                continue
+                            print("toggleVisibility: SetGroupItemEnabled grupo resultado=%r" % gstatus)
+                            if gstatus.get("result"):
+                                print("toggleVisibility: SetGroupItemEnabled grupo funcionou!")
+                                return True, None
+                            print("toggleVisibility: SetGroupItemEnabled grupo recusado: %s" % gstatus.get("comment"))
 
         return None, None
 
