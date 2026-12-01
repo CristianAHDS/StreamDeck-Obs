@@ -3162,6 +3162,12 @@
 
           var visEl = $('visibility');
           var visTitle = $('visibilityTitle');
+          rebuildVisibility();
+          visTitle.className = '';
+        }
+
+        function rebuildVisibility() {
+          var visEl = $('visibility');
           visEl.innerHTML = '';
           visibilityButtons = {};
           visibilityState = {};
@@ -3186,8 +3192,7 @@
               );
             });
           });
-          visTitle.className = '';
-          $('visibility').style.display = '';
+          $('visibility').style.display = visibilitySources.length > 0 ? '' : 'none';
         }
 
         function paint() {
