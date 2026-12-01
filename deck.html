@@ -272,6 +272,15 @@
       .face.live .sub {
         color: #ffe1e1;
       }
+      .face.preview {
+        background: linear-gradient(145deg, #ffd700 0%, #f4b400 100%);
+        border-color: #ffd700;
+        color: #000000;
+        box-shadow: 0 0 12px #ffd700, inset 0 0 8px #ffd700;
+      }
+      .face.preview .sub {
+        color: #000000;
+      }
       .face.paused {
         background: linear-gradient(145deg, #d98a13 0%, #9a4d0b 100%);
         border-color: #3a3a42;
@@ -3341,13 +3350,14 @@
 
           sceneList.forEach(function (name) {
             var on = name === s.currentScene;
+            var pv = name === s.previewScene;
             var displayName = customSceneNames[name] || name;
             draw(
               sceneButtons[name],
               pickIcon('scene', 'scene:' + name),
               displayName,
-              on ? 'no ar' : '',
-              on ? 'active' : '',
+              pv ? 'preview' : on ? 'no ar' : '',
+              pv ? 'preview' : on ? 'active' : '',
               buttonImages['scene:' + name],
               pickIcon('scene', 'scene:' + name),
             );

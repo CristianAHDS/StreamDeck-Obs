@@ -328,6 +328,7 @@ class OBS:
         record = results[2].get("responseData") or {}
         collection = results[3].get("responseData") or {}
         self._last_scene = scenes.get("currentProgramSceneName")
+        self._last_preview_scene = scenes.get("currentPreviewSceneName")
         audio = []
         for i, name in enumerate(audio_names):
             mute_r = results[4 + i * 2]
@@ -345,6 +346,7 @@ class OBS:
             # O OBS devolve as cenas de baixo para cima; invertemos para ficar igual à lista do OBS.
             "scenes": [s["sceneName"] for s in reversed(scenes.get("scenes", []))],
             "currentScene": scenes.get("currentProgramSceneName"),
+            "previewScene": scenes.get("currentPreviewSceneName"),
             "sceneCollection": collection.get("currentSceneCollectionName", ""),
             "sceneCollections": collection.get("sceneCollections", []),
             "streaming": bool(stream.get("outputActive")),
