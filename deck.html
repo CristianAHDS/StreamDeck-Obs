@@ -249,8 +249,8 @@
 
       .btn:active .face,
       .btn.pressed .face {
-        -webkit-transform: scale(0.96) translateY(2px);
-        transform: scale(0.96) translateY(2px);
+        -webkit-transform: scale(0.96);
+        transform: scale(0.96);
         box-shadow:
           inset 0 0 0 1px #3a3b42,
           0 1px 2px rgba(0, 0, 0, 0.55);
@@ -273,12 +273,13 @@
         color: #ffe1e1;
       }
       .face.preview {
-        background: linear-gradient(145deg, #ffd700 0%, #f4b400 100%) !important;
-        border-color: #ffd700 !important;
-        color: #000000 !important;
+        background: linear-gradient(145deg, #ffd700 0%, #f4b400 100%);
+        border-color: #ffd700;
+        color: #000000;
+        box-shadow: 0 0 12px #ffd700, inset 0 0 8px #ffd700;
       }
       .face.preview .sub {
-        color: #000000 !important;
+        color: #000000;
       }
       .face.paused {
         background: linear-gradient(145deg, #d98a13 0%, #9a4d0b 100%);
@@ -1379,8 +1380,7 @@
         var buttonIcons = {};
         var visibilityButtons = {};
         var visibilityState = {};
-        var visibilitySources = [];
-        var visibilityLoaded = false;
+        var visibilitySources = ['LT | EDITÁVEL', 'LT | ABERTURA'];
         var settingsCollection = '';
         var settingsImages = {};
         var settingsManualScenes = [];
@@ -3089,28 +3089,6 @@
           sceneButtons = {};
           audioButtons = {};
 
-          if (!visibilityLoaded) {
-            console.log('loading lt-sources...');
-            request('GET', '/api/lt-sources', null, function (data) {
-              console.log('lt-sources response:', data);
-              if (data && data.sources) {
-                visibilitySources = data.sources;
-                visibilityLoaded = true;
-                console.log('visibilitySources:', visibilitySources);
-                rebuildVisibility();
-              } else {
-                setTimeout(function () {
-                  visibilityLoaded = false;
-                  build(s);
-                }, 2000);
-              }
-            });
-          } else if (visibilitySources.length > 0) {
-            rebuildVisibility();
-          } else {
-            $('visibility').style.display = 'none';
-          }
-
           var sceneList = s.scenes.slice();
           if (sceneOrder.length > 0) {
             sceneList.sort(function (a, b) {
@@ -3126,6 +3104,8 @@
             var btn = makeButton(
               scenesEl,
               function () {
+                state.currentScene = name;
+                paint();
                 act('scene', name);
               },
               function () {
@@ -3171,14 +3151,6 @@
             addAddControls(audioEl, 'audio', s);
           }
 
-          if (visibilitySources.length > 0) {
-            rebuildVisibility();
-          } else {
-            $('visibility').style.display = 'none';
-          }
-        }
-
-        function rebuildVisibility() {
           var visEl = $('visibility');
           var visTitle = $('visibilityTitle');
           visEl.innerHTML = '';
