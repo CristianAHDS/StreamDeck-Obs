@@ -3090,13 +3090,25 @@
           audioButtons = {};
 
           if (!visibilityLoaded) {
+            console.log('loading lt-sources...');
             request('GET', '/api/lt-sources', null, function (data) {
+              console.log('lt-sources response:', data);
               if (data && data.sources) {
                 visibilitySources = data.sources;
                 visibilityLoaded = true;
+                console.log('visibilitySources:', visibilitySources);
                 rebuildVisibility();
+              } else {
+                setTimeout(function () {
+                  visibilityLoaded = false;
+                  build(s);
+                }, 2000);
               }
             });
+          } else if (visibilitySources.length > 0) {
+            rebuildVisibility();
+          } else {
+            $('visibility').style.display = 'none';
           }
 
           var sceneList = s.scenes.slice();
