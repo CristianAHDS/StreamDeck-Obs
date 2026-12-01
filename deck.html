@@ -1488,9 +1488,20 @@
                 data = JSON.parse(x.responseText);
               } catch (e) {
                 data = null;
+                console.log('request: JSON parse error for %s: %s' % [path, e]);
               }
+            } else {
+              console.log('request: %s %s returned status %d' % [method, path, x.status]);
             }
             done(data);
+          };
+          x.onerror = function () {
+            console.log('request: %s %s network error' % [method, path]);
+            done(null);
+          };
+          x.ontimeout = function () {
+            console.log('request: %s %s timeout' % [method, path]);
+            done(null);
           };
           if (body) x.setRequestHeader('Content-Type', 'application/json');
           x.send(body ? JSON.stringify(body) : null);
@@ -3089,7 +3100,9 @@
           sceneButtons = {};
           audioButtons = {};
 
+          console.log('build: chamando /api/has-lt-sources');
           request('GET', '/api/has-lt-sources', null, function (data) {
+            console.log('build: resposta /api/has-lt-sources:', data);
             if (data && data.hasLtSources) {
               visibilitySources = ['LT | EDITÁVEL', 'LT | ABERTURA', 'LT | WPP', 'LT | TRÂNSITO', 'LT | TEMPO', 'LT | POLICIA', 'LT | MEMORIAS', 'LT | MINUTO SAUDE', 'LT | MINUTO PET', 'LT | GIRO ZONA SUL', 'LT | GIRO', 'LT | ESPORTE', 'LT | DIRETO DA REDAÇÃO', 'LT | DIA NA HISTORIA', 'LT | CORRESPONDENTE', 'LT | CULTURA'];
               rebuildVisibility();
