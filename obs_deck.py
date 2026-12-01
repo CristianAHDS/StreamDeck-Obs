@@ -357,6 +357,22 @@ class OBS:
             "audio": audio,
         }
 
+    def has_lt_sources(self):
+        """Verifica se a cena atual possui fontes começando com 'LT |'."""
+        scene_name = self._last_scene
+        if not scene_name:
+            return False
+        try:
+            result = self.batch([("GetSceneItemList", {"sceneName": scene_name})])
+        except ConnectionError:
+            return False
+        items = (result[0].get("responseData") or {}).get("sceneItems") or []
+        for item in items:
+            source_name = item.get("sourceName")
+            if source_name and source_name.startswith("LT |"):
+                return True
+        return False
+
     def action(self, kind, name=None):
         """Executa um botão. Devolve a mensagem de erro do OBS, ou None se deu certo."""
         if kind == "scene":
@@ -632,6 +648,15 @@ class Handler(BaseHTTPRequestHandler):
                     },
                 }
                 self._json(perfis_publicos)
+            except Exception as e:
+                self._json({"error": str(e)}, 500)
+        elif path == "/api/has-lt-sources":
+            try:
+                if Handler.obs is not None:
+                    has = Handler.obs.has_lt_sources()
+                    self._json({"ok": True, "hasLtSources": has})
+                else:
+                    self._json({"error": "OBS não conectado"}, 400)
             except Exception as e:
                 self._json({"error": str(e)}, 500)
         else:

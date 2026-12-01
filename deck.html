@@ -1380,7 +1380,7 @@
         var buttonIcons = {};
         var visibilityButtons = {};
         var visibilityState = {};
-        var visibilitySources = ['LT | EDITÁVEL', 'LT | ABERTURA', 'LT | WPP', 'LT | TRÂNSITO', 'LT | TEMPO', 'LT | POLICIA', 'LT | MEMORIAS', 'LT | MINUTO SAUDE', 'LT | MINUTO PET', 'LT | GIRO ZONA SUL', 'LT | GIRO', 'LT | ESPORTE', 'LT | DIRETO DA REDAÇÃO', 'LT | DIA NA HISTORIA', 'LT | CORRESPONDENTE', 'LT | CULTURA'];
+        var visibilitySources = [];
         var settingsCollection = '';
         var settingsImages = {};
         var settingsManualScenes = [];
@@ -3088,6 +3088,15 @@
           audioEl.innerHTML = '';
           sceneButtons = {};
           audioButtons = {};
+
+          request('GET', '/api/has-lt-sources', null, function (data) {
+            if (data && data.hasLtSources) {
+              visibilitySources = ['LT | EDITÁVEL', 'LT | ABERTURA', 'LT | WPP', 'LT | TRÂNSITO', 'LT | TEMPO', 'LT | POLICIA', 'LT | MEMORIAS', 'LT | MINUTO SAUDE', 'LT | MINUTO PET', 'LT | GIRO ZONA SUL', 'LT | GIRO', 'LT | ESPORTE', 'LT | DIRETO DA REDAÇÃO', 'LT | DIA NA HISTORIA', 'LT | CORRESPONDENTE', 'LT | CULTURA'];
+              rebuildVisibility();
+            } else {
+              $('visibility').style.display = 'none';
+            }
+          });
 
           var sceneList = s.scenes.slice();
           if (sceneOrder.length > 0) {
