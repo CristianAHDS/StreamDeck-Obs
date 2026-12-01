@@ -2762,10 +2762,17 @@
           el.addEventListener(
             'click',
             function () {
-              if (!touched) fn();
+              if (!touched && shortFn) {
+                vibrate();
+                shortFn();
+              }
             },
             false,
           );
+        }
+
+        function vibrate() {
+          if (navigator.vibrate) navigator.vibrate(30);
         }
 
         function onSceneTap(el, shortFn, longFn) {
@@ -2821,11 +2828,13 @@
                 timer = null;
               }
               if (longFired) {
+                vibrate();
                 e.preventDefault();
                 return;
               }
               if (!moved) {
                 e.preventDefault();
+                vibrate();
                 if (shortFn) shortFn();
               }
             },
@@ -2847,7 +2856,10 @@
           el.addEventListener(
             'click',
             function () {
-              if (!touched && !longFired && shortFn) shortFn();
+              if (!touched && !longFired && shortFn) {
+                vibrate();
+                shortFn();
+              }
             },
             false,
           );
