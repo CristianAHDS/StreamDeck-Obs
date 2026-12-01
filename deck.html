@@ -3394,7 +3394,7 @@
           visibilitySources.forEach(function (srcName) {
             var key = 'vis:' + srcName;
             if (visibilityButtons[key]) {
-              var visible = visibilityState[srcName] !== false;
+              var visible = visibilityState[srcName] === false;
               draw(
                 visibilityButtons[key],
                 pickIcon('scene', 'scene:' + srcName),
