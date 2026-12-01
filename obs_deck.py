@@ -368,28 +368,38 @@ class OBS:
             scene_name = self._last_scene
             if not scene_name:
                 return False
+        print("has_lt_sources: cena_atual=%r" % scene_name)
         try:
             result = self.batch([("GetSceneItemList", {"sceneName": scene_name})])
-        except ConnectionError:
+        except ConnectionError as e:
+            print("has_lt_sources: GetSceneItemList falhou=%s" % str(e))
             return False
         items = (result[0].get("responseData") or {}).get("sceneItems") or []
+        print("has_lt_sources: itens na cena=%d" % len(items))
+        for it in items:
+            print("has_lt_sources: item=%r kind=%r" % (it.get("sourceName"), it.get("itemKind")))
 
         def check_item(item):
             source_name = item.get("sourceName")
             if source_name and source_name.startswith("LT |"):
+                print("has_lt_sources: encontrou LT | direto=%r" % source_name)
                 return True
             item_kind = (item.get("itemKind") or "").lower()
             if item_kind in ("group", "group_scene_item", "source_group"):
                 group_item_id = item.get("sceneItemId")
+                print("has_lt_sources: grupo=%r id=%r" % (source_name, group_item_id))
                 try:
                     gr = self.batch([("GetGroupSceneItemList", {
                         "sceneName": scene_name,
                         "groupSceneItemId": group_item_id,
                     })])
-                except ConnectionError:
+                except ConnectionError as e:
+                    print("has_lt_sources: GetGroupSceneItemList falhou=%s" % str(e))
                     return False
                 gitems = (gr[0].get("responseData") or {}).get("groupSceneItems") or []
+                print("has_lt_sources: itens no grupo=%d" % len(gitems))
                 for gi in gitems:
+                    print("has_lt_sources: grupo item=%r kind=%r" % (gi.get("sourceName"), gi.get("itemKind")))
                     if check_item(gi):
                         return True
             return False
@@ -397,6 +407,7 @@ class OBS:
         for item in items:
             if check_item(item):
                 return True
+        print("has_lt_sources: nenhum LT | encontrado na cena=%r" % scene_name)
         return False
 
     def action(self, kind, name=None):
