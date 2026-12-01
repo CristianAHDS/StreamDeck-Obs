@@ -1,269 +1,3408 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="pt-BR">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black">
-<meta name="apple-mobile-web-app-title" content="OBS Deck">
-<meta name="format-detection" content="telephone=no">
-<title>OBS Deck</title>
-<!--
-  Escrito de propósito sem recursos modernos (só ES5, XMLHttpRequest, float/table no CSS)
-  para rodar no Safari de iPads antigos (iOS 9, 10, 12...).
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <meta name="apple-mobile-web-app-title" content="OBS Deck" />
+    <meta name="format-detection" content="telephone=no" />
+    <title>OBS Deck</title>
+    <!--
+  Visual inspirado no Elgato Stream Deck, mantendo ES5 / XHR para rodar
+  em navegadores antigos (Safari iOS 9+). Ícones SVG inline (sem imagens externas).
 -->
-<style>
-* { margin: 0; padding: 0; -webkit-box-sizing: border-box; box-sizing: border-box; }
-html, body {
-  background: #111214; color: #ececf1;
-  font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif;
-  -webkit-user-select: none; user-select: none;
-  -webkit-touch-callout: none;
-  -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
-  -webkit-text-size-adjust: 100%;
-}
-body { padding: 14px 8px 28px; }
-
-#status { padding: 0 8px; font-size: 15px; line-height: 22px; color: #9a9aa3; }
-#status .dot { display: inline-block; width: 10px; height: 10px; border-radius: 5px; background: #d64545; margin-right: 8px; }
-#status.ok .dot { background: #3cc46b; }
-
-h2 {
-  clear: both; padding: 18px 8px 6px;
-  font-size: 13px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: #7d7d87;
-}
-.grid { overflow: hidden; }
-.hidden { display: none; }
-
-.btn { float: left; width: 25%; padding: 6px; }
-.face {
-  display: table; table-layout: fixed; width: 100%; height: 112px; overflow: hidden;
-  border-radius: 14px; background: #26272c; border: 2px solid #393a42;
-  -webkit-transition: background-color .15s, border-color .15s, -webkit-transform .08s;
-  transition: background-color .15s, border-color .15s, transform .08s;
-}
-.cell { display: table-cell; vertical-align: middle; text-align: center; padding: 6px 10px; }
-.label { font-size: 19px; font-weight: 700; line-height: 23px; word-wrap: break-word; }
-.sub { font-size: 13px; line-height: 18px; margin-top: 4px; color: #a5a5ae; min-height: 18px; }
-
-.btn.pressed .face { -webkit-transform: scale(.95); transform: scale(.95); background: #34353c; }
-.face.active  { background: #2459c9; border-color: #5a8cff; }
-.face.active .sub { color: #dbe5ff; }
-.face.live    { background: #c62f2f; border-color: #ff6b6b; }
-.face.live .sub { color: #ffe3e3; }
-.face.paused  { background: #8f6400; border-color: #e0a526; }
-.face.paused .sub { color: #fff0cc; }
-.face.muted   { background: #4a1c1f; border-color: #8a3036; color: #e7a4a8; }
-.face.muted .sub { color: #e7a4a8; }
-.face.on .sub { color: #5fd88a; }
-.face.confirm { background: #b37400; border-color: #ffc14d; color: #fff; }
-.face.confirm .sub { color: #fff3d6; }
-.face.off     { opacity: .35; }
-
-body.offline .grid { opacity: .35; }
-
-#toast {
-  position: fixed; left: 16px; right: 16px; bottom: 20px; z-index: 10;
-  padding: 14px 16px; border-radius: 12px; background: #3a2a10; border: 1px solid #c98a1a;
-  color: #ffe2ad; font-size: 16px; text-align: center; display: none;
-}
-#hint { padding: 22px 8px 0; font-size: 13px; color: #6d6d76; text-align: center; }
-
-@media (orientation: portrait) { .btn { width: 33.333%; } }
-@media (max-width: 560px) { .btn { width: 50%; } }
-</style>
-</head>
-<body>
-<div id="status"><span class="dot"></span><span id="statusText">Conectando...</span></div>
-
-<h2>Transmissão</h2>
-<div class="grid" id="controls"></div>
-
-<h2>Cenas</h2>
-<div class="grid" id="scenes"></div>
-
-<h2 id="audioTitle" class="hidden">Áudio</h2>
-<div class="grid" id="audio"></div>
-
-<div id="hint" class="hidden">Dica: no Safari, toque em Compartilhar → “Adicionar à Tela de Início” para abrir em tela cheia.</div>
-<div id="toast"></div>
-
-<script>
-(function () {
-  var state = null;        // último estado recebido do PC
-  var layout = '';         // nomes de cenas/áudios usados para montar os botões
-  var confirming = {};     // botões esperando o segundo toque
-  var sceneButtons = {};
-  var audioButtons = {};
-  var toastTimer = null;
-
-  function $(id) { return document.getElementById(id); }
-
-  function request(method, path, body, done) {
-    var x = new XMLHttpRequest();
-    // o carimbo de tempo evita que Safaris antigos usem resposta em cache
-    x.open(method, path + '?t=' + new Date().getTime(), true);
-    x.timeout = 5000;
-    x.onreadystatechange = function () {
-      if (x.readyState !== 4) return;
-      var data = null;
-      if (x.status === 200) {
-        try { data = JSON.parse(x.responseText); } catch (e) { data = null; }
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        -webkit-box-sizing: border-box;
+        box-sizing: border-box;
       }
-      done(data);
-    };
-    if (body) x.setRequestHeader('Content-Type', 'application/json');
-    x.send(body ? JSON.stringify(body) : null);
-  }
-
-  function poll() {
-    request('GET', '/api/state', null, function (data) {
-      state = data;
-      paint();
-      setTimeout(poll, 1000);
-    });
-  }
-
-  function act(kind, name) {
-    request('POST', '/api/' + kind, { name: name }, function (data) {
-      if (!data) return;
-      if (data.message) toast(data.message);
-      state = data;
-      paint();
-    });
-  }
-
-  function toast(text) {
-    var el = $('toast');
-    el.textContent = text;
-    el.style.display = 'block';
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.style.display = 'none'; }, 4000);
-  }
-
-  // Toque rápido no iPad (sem o atraso de 300 ms do clique) e clique normal no PC.
-  function onTap(el, fn) {
-    var touched = false, moved = false, x0 = 0, y0 = 0;
-    el.addEventListener('touchstart', function (e) {
-      touched = true; moved = false;
-      x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
-      el.className = 'btn pressed';
-    }, false);
-    el.addEventListener('touchmove', function (e) {
-      var t = e.touches[0];
-      if (Math.abs(t.clientX - x0) > 10 || Math.abs(t.clientY - y0) > 10) {
-        moved = true; el.className = 'btn';
+      html,
+      body {
+        background: #1a1a1a;
+        color: #ececf1;
+        font-family:
+          -apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
+        -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
+        -webkit-text-size-adjust: 100%;
       }
-    }, false);
-    el.addEventListener('touchend', function (e) {
-      el.className = 'btn';
-      if (!moved) { e.preventDefault(); fn(); }
-    }, false);
-    el.addEventListener('touchcancel', function () { moved = true; el.className = 'btn'; }, false);
-    el.addEventListener('click', function () { if (!touched) fn(); }, false);
-  }
+      body {
+        padding: 12px 8px 24px;
+      }
 
-  function makeButton(grid, fn) {
-    var outer = document.createElement('div'), face = document.createElement('div'),
-        cell = document.createElement('div'), label = document.createElement('div'),
-        sub = document.createElement('div');
-    outer.className = 'btn'; face.className = 'face'; cell.className = 'cell';
-    label.className = 'label'; sub.className = 'sub';
-    cell.appendChild(label); cell.appendChild(sub); face.appendChild(cell); outer.appendChild(face);
-    grid.appendChild(outer);
-    onTap(outer, fn);
-    return { face: face, label: label, sub: sub, drawn: '' };
-  }
+      #status {
+        padding: 0 8px 10px;
+        font-size: 14px;
+        line-height: 20px;
+        color: #9a9aa3;
+      }
+      #status .config-link {
+        float: right;
+        padding: 0;
+        color: #a9cfff;
+        background: transparent;
+        border: 0;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      #status .config-link:active {
+        color: #ffffff;
+      }
+      #status .config-link.edit-active {
+        color: #fff4a3;
+        font-weight: 700;
+      }
+      #editModeBtn {
+        margin-left: 10px;
+      }
+      .edit-controls {
+        display: none;
+        gap: 3px;
+        margin-top: 4px;
+        justify-content: center;
+      }
+      .edit-mode .edit-controls {
+        display: flex;
+      }
+      .edit-btn {
+        width: 24px;
+        height: 24px;
+        border: 1px solid #44464d;
+        border-radius: 4px;
+        background: #222329;
+        color: #f2f2f4;
+        font-size: 12px;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .edit-btn:active {
+        background: #176bd1;
+        color: #ffffff;
+      }
+      .edit-btn.remove {
+        color: #ff9292;
+      }
+      .edit-btn.remove:active {
+        background: #b23b3b;
+        color: #ffffff;
+      }
+      .edit-mode .btn {
+        border: 2px solid #176bd1;
+        background: rgba(23, 107, 209, 0.1);
+      }
+      .edit-mode .face {
+        position: relative;
+      }
+      .edit-mode .edit-controls {
+        position: absolute;
+        top: 4px;
+        right: 4px;
+        z-index: 10;
+      }
+      #status .edit-mode-indicator {
+        color: #fff4a3;
+        font-size: 11px;
+        margin-left: 8px;
+        font-weight: 700;
+      }
+      #status .dot {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: #d64545;
+      }
+      #status.ok .dot {
+        background: #3cc46b;
+      }
+      #status.ok .dot {
+        background: #3cc46b;
+      }
 
-  function draw(b, label, sub, cls) {
-    var key = label + '|' + sub + '|' + cls;
-    if (b.drawn === key) return;   // só mexe no DOM se algo mudou
-    b.drawn = key;
-    b.label.textContent = label;
-    b.sub.textContent = sub;
-    b.face.className = 'face ' + cls;
-  }
+      h2 {
+        clear: both;
+        padding: 16px 8px 6px;
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 1px;
+        text-transform: uppercase;
+        color: #9a9aa3;
+      }
+      .grid {
+        overflow: hidden;
+        margin: -4px;
+        font-size: 0;
+      }
+      .hidden {
+        display: none;
+      }
 
-  // Botões perigosos (transmitir, parar gravação) pedem um segundo toque em até 3 s.
-  function confirmFirst(key, needed, fn) {
-    if (!needed() || confirming[key]) {
-      clearTimeout(confirming[key]);
-      delete confirming[key];
-      fn();
-    } else {
-      confirming[key] = setTimeout(function () { delete confirming[key]; paint(); }, 3000);
-    }
-    paint();
-  }
+      /* Proporção quadrada com padding para também funcionar no Safari antigo. */
+      .btn {
+        display: inline-block;
+        vertical-align: top;
+        position: relative;
+        width: 20%;
+        padding: 4px;
+        font-size: 14px;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .btn:before {
+        content: '';
+        display: block;
+        padding-top: 100%;
+      }
+      .face {
+        display: table;
+        table-layout: fixed;
+        position: absolute;
+        top: 4px;
+        left: 4px;
+        width: calc(100% - 8px);
+        height: calc(100% - 8px);
+        overflow: hidden;
+        border-radius: 9px;
+        background: linear-gradient(145deg, #2a2a30 0%, #1c1d22 100%);
+        border: 2px solid #3a3a42;
+        box-shadow:
+          inset 0 0 0 1px #3a3b42,
+          0 2px 5px rgba(0, 0, 0, 0.65);
+        -webkit-transition:
+          -webkit-transform 0.1s,
+          box-shadow 0.1s,
+          border-color 0.15s,
+          background 0.15s;
+        transition:
+          transform 0.1s,
+          box-shadow 0.1s,
+          border-color 0.15s,
+          background 0.15s;
+      }
+      .face::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: 9px;
+        pointer-events: none;
+        background: linear-gradient(
+          135deg,
+          rgba(255, 255, 255, 0.04) 0%,
+          rgba(255, 255, 255, 0.005) 50%,
+          rgba(0, 0, 0, 0.05) 100%
+        );
+        backdrop-filter: blur(3px) saturate(1.05);
+        -webkit-backdrop-filter: blur(3px) saturate(1.05);
+        border: 1px solid rgba(255, 255, 255, 0.03);
+      }
+      .face.has-image::after {
+        background: linear-gradient(
+          135deg,
+          rgba(255, 255, 255, 0.05) 0%,
+          rgba(255, 255, 255, 0.01) 50%,
+          rgba(0, 0, 0, 0.06) 100%
+        );
+        border: 1px solid rgba(255, 255, 255, 0.04);
+      }
+      .cell {
+        display: table-cell;
+        vertical-align: middle;
+        text-align: center;
+        padding: 8px;
+        width: 100%;
+        position: relative;
+        z-index: 2;
+      }
+      .icon {
+        line-height: 1;
+        margin-bottom: 7px;
+        display: block;
+        color: #f4f4f6;
+      }
+      .icon svg {
+        width: 38px;
+        height: 38px;
+      }
+      .label {
+        font-size: 14px;
+        font-weight: 700;
+        line-height: 17px;
+        word-wrap: break-word;
+        color: #f4f4f6;
+      }
+      .sub {
+        font-size: 11px;
+        line-height: 14px;
+        margin-top: 4px;
+        color: #a6a7af;
+        min-height: 14px;
+      }
 
-  var controls = {
-    stream: makeButton($('controls'), function () {
-      confirmFirst('stream', function () { return true; }, function () { act('stream'); });
-    }),
-    record: makeButton($('controls'), function () {
-      confirmFirst('record', function () { return state && state.recording; }, function () { act('record'); });
-    }),
-    pause: makeButton($('controls'), function () {
-      if (state && state.recording) act('pause');
-    })
-  };
+      .btn:active .face,
+      .btn.pressed .face {
+        -webkit-transform: scale(0.96);
+        transform: scale(0.96);
+        box-shadow:
+          inset 0 0 0 1px #3a3b42,
+          0 1px 2px rgba(0, 0, 0, 0.55);
+      }
 
-  function build(s) {
-    var scenesEl = $('scenes'), audioEl = $('audio');
-    scenesEl.innerHTML = ''; audioEl.innerHTML = '';
-    sceneButtons = {}; audioButtons = {};
-    s.scenes.forEach(function (name) {
-      sceneButtons[name] = makeButton(scenesEl, function () {
-        state.currentScene = name;   // resposta instantânea na tela
-        paint();
-        act('scene', name);
-      });
-    });
-    s.audio.forEach(function (a) {
-      audioButtons[a.name] = makeButton(audioEl, function () {
-        state.audio.forEach(function (x) { if (x.name === a.name) x.muted = !x.muted; });
-        paint();
-        act('mute', a.name);
-      });
-    });
-    $('audioTitle').className = s.audio.length ? '' : 'hidden';
-  }
+      .face.active {
+        background: linear-gradient(145deg, #176bd1 0%, #0758bd 100%);
+        border-color: #3a3a42;
+        color: #ffffff;
+      }
+      .face.active .sub {
+        color: #d8eaff;
+      }
+      .face.live {
+        background: linear-gradient(145deg, #f04444 0%, #b91c1c 100%);
+        border-color: #3a3a42;
+        color: #ffffff;
+      }
+      .face.live .sub {
+        color: #ffe1e1;
+      }
+      .face.paused {
+        background: linear-gradient(145deg, #d98a13 0%, #9a4d0b 100%);
+        border-color: #3a3a42;
+        color: #ffffff;
+      }
+      .face.paused .sub {
+        color: #fff0cf;
+      }
+      .face.muted {
+        background: linear-gradient(145deg, #4a1c1f 0%, #2f1012 100%);
+        border-color: #3a3a42;
+        color: #f0b6ba;
+      }
+      .face.muted .sub {
+        color: #f0b6ba;
+      }
+      .face.on {
+        background: linear-gradient(145deg, #1e7a3c 0%, #0f5127 100%);
+        border-color: #3a3a42;
+        color: #ffffff;
+      }
+      .face.on .sub {
+        color: #a8f5c6;
+      }
+      .face.confirm {
+        background: linear-gradient(145deg, #d98a13 0%, #9a4d0b 100%);
+        border-color: #3a3a42;
+        color: #ffffff;
+      }
+      .face.confirm .sub {
+        color: #fff0cf;
+      }
+      .face.off {
+        opacity: 0.45;
+        filter: grayscale(1);
+      }
+      .face.has-image {
+        background-repeat: no-repeat;
+        background-position: center;
+        background-size: cover;
+        border-color: #08090b;
+      }
+      .face.has-image .cell {
+        padding: 4px;
+        background: rgba(0, 0, 0, 0.45);
+        border-radius: 6px;
+      }
+      .face.led-on {
+        box-shadow:
+          inset 0 0 0 1px #176bd1,
+          0 2px 5px rgba(0, 0, 0, 0.65),
+          0 0 6px #176bd1,
+          0 0 10px #176bd1,
+          0 0 14px #176bd1;
+        border-color: #176bd1;
+      }
+      .volume-meter {
+        position: absolute;
+        bottom: 6px;
+        left: 6px;
+        right: 6px;
+        height: 4px;
+        border-radius: 2px;
+        background: rgba(0, 0, 0, 0.4);
+        overflow: hidden;
+        display: none;
+        z-index: 5;
+      }
+      .volume-meter::before {
+        content: '';
+        display: block;
+        height: 100%;
+        width: 0%;
+        transition: width 0.1s;
+      }
 
-  function paint() {
-    var s = state, ok = !!(s && s.connected);
-    $('status').className = ok ? 'ok' : '';
-    $('statusText').textContent = ok ? 'Conectado ao OBS'
-      : (s ? 'OBS desconectado: ' + s.error : 'Sem conexão com o PC (o OBS Deck está rodando?)');
-    document.body.className = ok ? '' : 'offline';
-    if (!ok) return;
+      body.offline .grid {
+        opacity: 0.5;
+        filter: grayscale(0.7);
+      }
 
-    var names = s.scenes.join('\n') + '\n\n' + s.audio.map(function (a) { return a.name; }).join('\n');
-    if (names !== layout) { layout = names; build(s); }
+      #toast {
+        position: fixed;
+        left: 50%;
+        bottom: 24px;
+        transform: translateX(-50%);
+        z-index: 10;
+        padding: 12px 20px;
+        border-radius: 10px;
+        background: #2a2a30;
+        border: 1px solid #3a3a42;
+        color: #ececf1;
+        font-size: 15px;
+        text-align: center;
+        display: none;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+      }
+      #imageModal {
+        display: none;
+        position: fixed;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 20;
+      }
+      #imageModal.open {
+        display: block;
+      }
+      #modalScrim {
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        background: rgba(0, 0, 0, 0.78);
+      }
+      .modal-panel {
+        position: absolute;
+        top: 2%;
+        right: 3%;
+        bottom: 2%;
+        left: 3%;
+        max-width: 1080px;
+        margin: 0 auto;
+        overflow-y: auto;
+        padding: 16px;
+        background: #2a2a30;
+        border: 1px solid #3a3a42;
+        border-radius: 12px;
+        box-shadow: 0 12px 38px rgba(0, 0, 0, 0.7);
+        -webkit-overflow-scrolling: touch;
+      }
+      .modal-head {
+        min-height: 34px;
+        margin-bottom: 12px;
+      }
+      #settingsTitle {
+        clear: none;
+        float: left;
+        padding: 0;
+        color: #f1f1f3;
+        font-size: 19px;
+        letter-spacing: 0;
+        text-transform: none;
+      }
+      #closeSettings {
+        float: right;
+        padding: 0 10px;
+        color: #e8e8ec;
+        background: #303137;
+        border: 1px solid #484950;
+        border-radius: 7px;
+        font-size: 22px;
+        line-height: 30px;
+      }
+      .settings-label {
+        display: block;
+        margin: 8px 0 5px;
+        color: #c4c5cc;
+        font-size: 13px;
+        font-weight: 700;
+      }
+      #collectionSelect,
+      #collectionName,
+      #sceneName {
+        min-height: 38px;
+        padding: 7px 9px;
+        color: #ececf1;
+        background: #2a2a30;
+        border: 1px solid #3a3a42;
+        border-radius: 7px;
+        font-size: 15px;
+      }
+      #collectionSelect {
+        width: 100%;
+        max-width: 420px;
+      }
+      #collectionName,
+      #sceneName {
+        width: 300px;
+        max-width: 100%;
+      }
+      #addCollection,
+      #addScene,
+      #saveImages,
+      .settings-row button {
+        min-height: 36px;
+        padding: 8px 14px;
+        color: #fff;
+        background: #176bd1;
+        border: 0;
+        border-radius: 7px;
+        font-size: 13px;
+        cursor: pointer;
+        display: inline-block;
+        margin: 4px 4px 0 0;
+        vertical-align: top;
+      }
+      #addCollection,
+      #addScene,
+      .settings-row button.remove-image {
+        background: #383940;
+      }
+      #saveImages {
+        background: #176bd1;
+        margin-top: 12px;
+        font-weight: 700;
+      }
+      .tab-buttons {
+        display: flex;
+        gap: 6px;
+        margin-bottom: 12px;
+        border-bottom: 1px solid #393a42;
+        padding-bottom: 8px;
+      }
+      .tab-btn {
+        padding: 6px 12px;
+        color: #aeb0b9;
+        background: transparent;
+        border: 0;
+        border-radius: 0;
+        border-bottom: 2px solid transparent;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      .tab-btn.active {
+        color: #f1f1f3;
+        border-bottom-color: #176bd1;
+      }
+      .tab-btn:active {
+        background: #222329;
+      }
+      .tab-panel {
+        display: none;
+      }
+      .tab-panel.active {
+        display: block;
+      }
+      .config-field {
+        margin: 10px 0;
+      }
+      .config-field label {
+        display: block;
+        margin-bottom: 5px;
+        color: #c4c5cc;
+        font-size: 13px;
+        font-weight: 700;
+      }
+      .config-field input {
+        width: 100%;
+        max-width: 400px;
+        min-height: 36px;
+        padding: 7px 9px;
+        color: #ececf1;
+        background: #2a2a30;
+        border: 1px solid #3a3a42;
+        border-radius: 7px;
+        font-size: 14px;
+        box-sizing: border-box;
+      }
+      .config-field input:focus {
+        border-color: #176bd1;
+        outline: none;
+      }
+      .config-audio {
+        margin: 10px 0;
+      }
+      .config-audio-label {
+        display: block;
+        margin-bottom: 5px;
+        color: #c4c5cc;
+        font-size: 13px;
+        font-weight: 700;
+      }
+      .config-audio-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-bottom: 8px;
+      }
+      .config-audio-chip {
+        padding: 4px 10px;
+        background: #222329;
+        border: 1px solid #494a52;
+        border-radius: 12px;
+        color: #f2f2f4;
+        font-size: 12px;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .config-audio-chip button {
+        background: transparent;
+        border: 0;
+        color: #ff9292;
+        cursor: pointer;
+        font-size: 16px;
+        line-height: 1;
+        padding: 0 2px;
+      }
+      .config-audio-chip button:hover {
+        color: #ffffff;
+      }
+      .config-audio-input {
+        display: flex;
+        gap: 6px;
+      }
+      .config-audio-input input {
+        flex: 1;
+        min-width: 0;
+        min-height: 36px;
+        padding: 7px 9px;
+        color: #f2f2f4;
+        background: #101114;
+        border: 1px solid #494a52;
+        border-radius: 7px;
+        font-size: 14px;
+        box-sizing: border-box;
+      }
+      .config-audio-input input:focus {
+        border-color: #176bd1;
+        outline: none;
+      }
+      #configAudioAdd {
+        min-height: 36px;
+        padding: 8px 14px;
+        color: #fff;
+        background: #176bd1;
+        border: 0;
+        border-radius: 7px;
+        font-size: 13px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      #configAudioAdd:active {
+        background: #0f5a9e;
+      }
+      #saveDeviceConfig {
+        background: #176bd1;
+        margin-top: 12px;
+        padding: 8px 14px;
+        color: #fff;
+        border: 0;
+        border-radius: 7px;
+        font-size: 13px;
+        cursor: pointer;
+        font-weight: 700;
+        min-height: 36px;
+        white-space: nowrap;
+      }
+      #saveDeviceConfig:active {
+        background: #0f5a9e;
+      }
+      .perfil-item {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 10px;
+        background: #222329;
+        border: 1px solid #393a42;
+        border-radius: 7px;
+        font-size: 13px;
+      }
+      .perfil-item.ativo {
+        border-color: #176bd1;
+        background: #2a3a4a;
+      }
+      .perfil-nome {
+        flex: 1;
+        color: #f2f2f4;
+        font-weight: 600;
+      }
+      .perfil-btn {
+        padding: 4px 8px;
+        font-size: 12px;
+        cursor: pointer;
+        border: 0;
+        border-radius: 4px;
+      }
+      .perfil-btn.carregar {
+        background: #176bd1;
+        color: #fff;
+      }
+      .perfil-btn.carregar:active {
+        background: #0f5a9e;
+      }
+      .perfil-btn.excluir {
+        background: #383940;
+        color: #f2f2f4;
+      }
+      .perfil-btn.excluir:active {
+        background: #4a4b54;
+      }
+      #deviceConfigStatus {
+        min-height: 20px;
+        margin: 10px 0;
+        color: #aeb0b9;
+        font-size: 13px;
+      }
+      #deviceConfigStatus.error {
+        color: #ff9292;
+      }
+      #deviceConfigStatus.success {
+        color: #73dfa0;
+      }
+      #settingsStatus {
+        min-height: 20px;
+        margin: 10px 0;
+        color: #aeb0b9;
+        font-size: 13px;
+      }
+      #settingsStatus.error {
+        color: #ff9292;
+      }
+      #settingsStatus.success {
+        color: #73dfa0;
+      }
+      .neo-cam {
+        margin: 10px 0;
+        padding: 10px;
+        background: #2a2a30;
+        border: 1px solid #3a3a42;
+        border-radius: 9px;
+      }
+      .neo-cam h4 {
+        margin: 0 0 8px 0;
+        color: #ececf1;
+        font-size: 14px;
+      }
+      .neo-field {
+        margin: 6px 0;
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      .neo-field label {
+        color: #c4c5cc;
+        font-size: 13px;
+        font-weight: 700;
+        min-width: 110px;
+      }
+      .neo-field input {
+        flex: 1;
+        min-width: 0;
+        min-height: 34px;
+        padding: 6px 9px;
+        color: #ececf1;
+        background: #222329;
+        border: 1px solid #494a52;
+        border-radius: 6px;
+        font-size: 13px;
+        box-sizing: border-box;
+      }
+      .neo-controls {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-top: 8px;
+      }
+      .neo-btn {
+        min-height: 34px;
+        padding: 6px 12px;
+        color: #fff;
+        background: #176bd1;
+        border: 0;
+        border-radius: 6px;
+        font-size: 13px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .neo-btn:active {
+        background: #0f5a9e;
+      }
+      .neo-btn.danger {
+        background: #b23b3b;
+      }
+      .neo-btn.danger:active {
+        background: #8c2f2f;
+      }
+      .neo-status {
+        margin-top: 6px;
+        font-size: 12px;
+        color: #aeb0b9;
+        min-height: 16px;
+      }
+      .neo-status.ok { color: #73dfa0; }
+      .neo-status.error { color: #ff9292; }
+      .neo-add {
+        margin-top: 10px;
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      #settingsRows {
+        margin: -5px;
+        font-size: 0;
+      }
+      .settings-row {
+        display: inline-block;
+        vertical-align: top;
+        width: 20%;
+        min-width: 160px;
+        padding: 6px;
+        font-size: 13px;
+        box-sizing: border-box;
+      }
+      .settings-card {
+        min-height: 170px;
+        padding: 10px;
+        background: #2a2a30;
+        border: 1px solid #3a3a42;
+        border-radius: 9px;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .settings-card h3 {
+        min-height: 32px;
+        margin: 0;
+        color: #ececf1;
+        font-size: 13px;
+        line-height: 16px;
+        word-wrap: break-word;
+      }
+      .settings-preview {
+        width: 70px;
+        height: 70px;
+        margin: 0 auto 6px auto;
+        background-color: #111216;
+        background-position: center;
+        background-size: cover;
+        border: 2px solid #3a3a42;
+        border-radius: 8px;
+        box-shadow:
+          inset 0 0 0 1px #3b3c43,
+          0 2px 4px rgba(0, 0, 0, 0.5);
+        flex-shrink: 0;
+      }
+      .settings-preview.empty:after {
+        content: 'Sem imagem';
+        display: block;
+        padding-top: 26px;
+        color: #797b85;
+        font-size: 10px;
+        text-align: center;
+      }
+      .settings-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        justify-content: center;
+        align-items: center;
+        margin-top: auto;
+      }
+      .settings-file {
+        display: inline-block;
+        position: relative;
+        overflow: hidden;
+        margin: 0;
+        padding: 8px 14px;
+        color: #fff;
+        background: #176bd1;
+        border-radius: 7px;
+        font-size: 13px;
+        cursor: pointer;
+        flex-shrink: 0;
+        min-height: 36px;
+      }
+      .choose-icon-btn {
+        width: 100%;
+        min-height: 36px;
+        padding: 8px 14px;
+        color: #fff;
+        background: #383940;
+        border: 0;
+        border-radius: 7px;
+        font-size: 13px;
+        cursor: pointer;
+        text-align: center;
+        margin: 4px 4px 0 0;
+        flex-shrink: 0;
+      }
+      .choose-icon-btn:active {
+        background: #4a4b54;
+      }
+      .settings-file input {
+        position: absolute;
+        top: 0;
+        right: 0;
+        width: 100%;
+        height: 100%;
+        opacity: 0;
+        cursor: pointer;
+      }
+      .settings-url {
+        flex: 1;
+        min-width: 120px;
+        min-height: 36px;
+        padding: 8px 10px;
+        color: #ececf1;
+        background: #2a2a30;
+        border: 1px solid #3a3a42;
+        border-radius: 7px;
+        font-size: 13px;
+        box-sizing: border-box;
+      }
+      .settings-url::placeholder {
+        color: #9a9aa3;
+      }
+      #settingsSceneTools {
+        margin-top: 12px;
+        padding-top: 9px;
+        border-top: 1px solid #34353b;
+      }
+      #settingsSceneTools .settings-label {
+        margin-top: 0;
+      }
 
-    if (confirming.stream) draw(controls.stream, 'Toque de novo', s.streaming ? 'para ENCERRAR a live' : 'para entrar AO VIVO', 'confirm');
-    else if (s.streaming) draw(controls.stream, 'AO VIVO', s.streamTime, 'live');
-    else draw(controls.stream, 'Transmitir', 'fora do ar', '');
+      #iconPickerModal {
+        display: none;
+        position: fixed;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 25;
+      }
+      #iconPickerModal.open {
+        display: block;
+      }
+      #iconScrim {
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        background: rgba(0, 0, 0, 0.78);
+      }
+      .icon-picker-panel {
+        position: absolute;
+        top: 3%;
+        right: 3%;
+        bottom: 3%;
+        left: 3%;
+        max-width: 640px;
+        margin: 0 auto;
+        background: #17181c;
+        border: 1px solid #44464d;
+        border-radius: 12px;
+        box-shadow: 0 12px 38px rgba(0, 0, 0, 0.7);
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+      }
+      .icon-picker-head {
+        padding: 14px 16px;
+        border-bottom: 1px solid #393a42;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .icon-picker-head h3 {
+        margin: 0;
+        color: #f1f1f3;
+        font-size: 16px;
+      }
+      .icon-picker-close {
+        padding: 6px 10px;
+        color: #e8e8ec;
+        background: #303137;
+        border: 1px solid #484950;
+        border-radius: 7px;
+        font-size: 22px;
+        line-height: 28px;
+        cursor: pointer;
+      }
+      .icon-picker-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 12px 16px;
+        justify-content: center;
+      }
+      .icon-picker-item {
+        width: 48px;
+        height: 48px;
+        border: 1px solid #44464d;
+        border-radius: 8px;
+        background: #101114;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+      }
+      .icon-picker-item svg {
+        width: 28px;
+        height: 28px;
+      }
+      .icon-picker-item.selected {
+        border-color: #176bd1;
+        box-shadow: 0 0 0 2px rgba(23, 107, 209, 0.25);
+        background: #1c2a3a;
+      }
+      .icon-picker-item svg {
+        filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.3));
+      }
+      .icon-picker-empty {
+        width: 48px;
+        height: 48px;
+        border: 1px solid #44464d;
+        border-radius: 8px;
+        background: #101114;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #797b85;
+        font-size: 10px;
+        text-align: center;
+      }
+      .icon-picker-empty.selected {
+        border-color: #176bd1;
+        box-shadow: 0 0 0 2px rgba(23, 107, 209, 0.25);
+        background: #1c2a3a;
+        color: #ffffff;
+      }
+      .settings-note {
+        margin: 5px 0 8px;
+        color: #878993;
+        font-size: 12px;
+        line-height: 1.35;
+      }
+      @media (max-width: 900px) {
+        .settings-row {
+          width: 25%;
+        }
+      }
+      @media (max-width: 560px) {
+        .modal-panel {
+          left: 2%;
+          right: 2%;
+          padding: 11px;
+        }
+        .settings-row {
+          width: 50%;
+          min-width: 0;
+        }
+        .settings-card {
+          min-height: 155px;
+        }
+      }
+      #hint {
+        padding: 20px 8px 0;
+        font-size: 13px;
+        color: #6d6d76;
+        text-align: center;
+      }
 
-    if (confirming.record) draw(controls.record, 'Toque de novo', 'para parar a gravação', 'confirm');
-    else if (s.recording && s.recordPaused) draw(controls.record, 'Pausada', s.recordTime, 'paused');
-    else if (s.recording) draw(controls.record, 'Gravando', s.recordTime, 'live');
-    else draw(controls.record, 'Gravar', 'parado', '');
+      @media (orientation: portrait) and (max-width: 768px) {
+        .btn {
+          width: 25%;
+        }
+      }
+      @media (max-width: 560px) {
+        .btn {
+          width: 33.333%;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="status">
+      <span class="dot"></span><span id="statusText">Conectando...</span
+      ><button class="config-link" id="openSettings" type="button">
+        Configurações
+      </button>
+      <button class="config-link" id="editModeBtn" type="button"></button>
+    </div>
 
-    if (s.recording && s.recordPaused) draw(controls.pause, 'Retomar', 'gravação pausada', 'paused');
-    else draw(controls.pause, 'Pausar', 'gravação', s.recording ? '' : 'off');
+    <h2>Transmissão</h2>
+    <div class="grid" id="controls"></div>
 
-    s.scenes.forEach(function (name) {
-      var on = name === s.currentScene;
-      draw(sceneButtons[name], name, on ? 'no ar' : '', on ? 'active' : '');
-    });
-    s.audio.forEach(function (a) {
-      draw(audioButtons[a.name], a.name, a.muted ? 'MUDO' : 'ligado', a.muted ? 'muted' : 'on');
-    });
-  }
+    <h2>Cenas</h2>
+    <div class="grid" id="scenes"></div>
 
-  if ('standalone' in window.navigator && !window.navigator.standalone) $('hint').className = '';
-  poll();
-})();
-</script>
-</body>
+    <h2 id="audioTitle" class="hidden">Áudio</h2>
+    <div class="grid" id="audio"></div>
+
+    <h2 id="visibilityTitle" class="hidden">Visibilidade</h2>
+    <div class="grid" id="visibility"></div>
+
+    <div id="hint" class="hidden">
+      Dica: no Safari, toque em Compartilhar → “Adicionar à Tela de Início” para
+      abrir em tela cheia.
+    </div>
+    <div id="toast"></div>
+
+    <div id="imageModal" aria-hidden="true">
+      <div id="modalScrim"></div>
+      <div
+        class="modal-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settingsTitle"
+      >
+        <div class="modal-head">
+          <button id="closeSettings" type="button" aria-label="Fechar">
+            ×
+          </button>
+          <h2 id="settingsTitle">Configurar</h2>
+        </div>
+        <div class="tab-buttons">
+          <button id="tabImages" class="tab-btn active" type="button">
+            Imagens
+          </button>
+          <button id="tabDevice" class="tab-btn" type="button">
+            Dispositivo
+          </button>
+          <button id="tabNeo" class="tab-btn" type="button">
+            Câmeras Neo
+          </button>
+        </div>
+
+        <div id="panelImages" class="tab-panel active">
+          <label class="settings-label" for="collectionSelect"
+            >Coleção de cenas</label
+          >
+          <select id="collectionSelect"></select>
+          <p class="settings-note">
+            As imagens são salvas separadamente para cada coleção do OBS.
+          </p>
+          <div>
+            <input
+              id="collectionName"
+              type="text"
+              maxlength="200"
+              placeholder="Outra coleção do OBS"
+            />
+            <button id="addCollection" type="button">Selecionar coleção</button>
+          </div>
+          <p id="settingsStatus">Selecione uma coleção para começar.</p>
+          <div id="settingsRows"></div>
+          <div id="settingsSceneTools">
+            <label class="settings-label" for="sceneName"
+              >Adicionar botão para uma cena</label
+            >
+            <input
+              id="sceneName"
+              type="text"
+              maxlength="200"
+              placeholder="Nome exato da cena"
+            />
+            <button id="addScene" type="button">Adicionar cena</button>
+            <p class="settings-note">
+              Use isso para preparar cenas de outra coleção sem alternar a
+              coleção ativa no OBS.
+            </p>
+          </div>
+          <button id="saveImages" type="button">Salvar imagens</button>
+        </div>
+
+        <div id="panelDevice" class="tab-panel">
+          <div class="config-field">
+            <label for="configSenha">Senha do WebSocket (OBS)</label>
+            <input id="configSenha" type="password" placeholder="senha" />
+          </div>
+          <div class="config-field">
+            <label for="configObsHost">Host do OBS</label>
+            <input id="configObsHost" type="text" placeholder="localhost" />
+          </div>
+          <div class="config-field">
+            <label for="configObsPorta">Porta WebSocket do OBS</label>
+            <input id="configObsPorta" type="number" placeholder="4455" />
+          </div>
+          <div class="config-field">
+            <label for="configPorta">Porta da página (este PC)</label>
+            <input id="configPorta" type="number" placeholder="8000" />
+          </div>
+          <div class="config-audio">
+            <label class="config-audio-label" for="configAudio"
+              >Fontes de áudio</label
+            >
+            <div class="config-audio-list" id="configAudioList"></div>
+            <div class="config-audio-input">
+              <input
+                id="configAudioInput"
+                type="text"
+                placeholder="Nome da fonte de áudio"
+              />
+              <button id="configAudioAdd" type="button">Adicionar</button>
+            </div>
+            <p class="settings-note">
+              Deixe vazio para detectar fontes automaticamente.
+            </p>
+            <button id="configAudioRefresh" type="button" style="min-height: 36px; padding: 8px 14px; color: #fff; background: #176bd1; border: 0; border-radius: 7px; font-size: 13px; cursor: pointer;">
+              Atualizar Áudio
+            </button>
+          </div>
+          <div class="config-field">
+            <label>Status da conexão</label>
+            <p
+              id="deviceConnectionStatus"
+              style="color: #aeb0b9; font-size: 13px; margin: 0"
+            >
+              Carregando…
+            </p>
+          </div>
+
+          <div class="config-field">
+            <label>Perfis de dispositivo</label>
+            <div style="display: flex; gap: 6px; margin-bottom: 8px">
+              <input
+                id="perfilNome"
+                type="text"
+                placeholder="Nome do perfil"
+                style="
+                  flex: 1;
+                  min-height: 36px;
+                  padding: 7px 9px;
+                  color: #f2f2f4;
+                  background: #101114;
+                  border: 1px solid #494a52;
+                  border-radius: 7px;
+                  font-size: 13px;
+                  box-sizing: border-box;
+                "
+              />
+              <button
+                id="perfilSalvar"
+                type="button"
+                style="
+                  min-height: 36px;
+                  padding: 8px 14px;
+                  color: #fff;
+                  background: #176bd1;
+                  border: 0;
+                  border-radius: 7px;
+                  font-size: 13px;
+                  cursor: pointer;
+                "
+              >
+                Salvar
+              </button>
+            </div>
+            <div
+              id="perfilLista"
+              style="display: flex; flex-direction: column; gap: 4px"
+            ></div>
+            <p class="settings-note">
+              Os perfis permitem alternar rapidamente entre diferentes PCs do
+              OBS.
+            </p>
+          </div>
+
+          <p id="deviceConfigStatus"></p>
+          <button id="saveDeviceConfig" type="button">
+            Salvar dispositivo
+          </button>
+        </div>
+
+        <div id="panelNeo" class="tab-panel">
+          <div class="config-field">
+            <label>Câmeras Neo (protocolo neo id)</label>
+            <p class="settings-note">
+              Cadastre cada câmera com host, porta e neo id para controlar via
+              protocolo da neo id.
+            </p>
+          </div>
+          <div id="neoLista" style="display: flex; flex-direction: column; gap: 6px"></div>
+          <div class="neo-add">
+            <input
+              id="neoNome"
+              type="text"
+              placeholder="Nome da câmera"
+              style="
+                flex: 1;
+                min-height: 36px;
+                padding: 7px 9px;
+                color: #f2f2f4;
+                background: #101114;
+                border: 1px solid #494a52;
+                border-radius: 7px;
+                font-size: 13px;
+                box-sizing: border-box;
+                min-width: 120px;
+              "
+            />
+            <input
+              id="neoHost"
+              type="text"
+              placeholder="Host/IP"
+              style="
+                min-height: 36px;
+                padding: 7px 9px;
+                color: #f2f2f4;
+                background: #101114;
+                border: 1px solid #494a52;
+                border-radius: 7px;
+                font-size: 13px;
+                box-sizing: border-box;
+                min-width: 120px;
+              "
+            />
+            <input
+              id="neoPorta"
+              type="number"
+              placeholder="80"
+              style="
+                min-height: 36px;
+                padding: 7px 9px;
+                color: #f2f2f4;
+                background: #101114;
+                border: 1px solid #494a52;
+                border-radius: 7px;
+                font-size: 13px;
+                box-sizing: border-box;
+                width: 70px;
+              "
+            />
+            <input
+              id="neoId"
+              type="text"
+              placeholder="neo id"
+              style="
+                min-height: 36px;
+                padding: 7px 9px;
+                color: #f2f2f4;
+                background: #101114;
+                border: 1px solid #494a52;
+                border-radius: 7px;
+                font-size: 13px;
+                box-sizing: border-box;
+                min-width: 110px;
+              "
+            />
+            <button
+              id="neoAdd"
+              type="button"
+              style="
+                min-height: 36px;
+                padding: 8px 14px;
+                color: #fff;
+                background: #176bd1;
+                border: 0;
+                border-radius: 7px;
+                font-size: 13px;
+                cursor: pointer;
+                white-space: nowrap;
+              "
+            >
+              Adicionar
+            </button>
+          </div>
+          <p id="neoConfigStatus"></p>
+          <button id="saveNeoConfig" type="button">
+            Salvar câmeras
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div id="iconPickerModal" aria-hidden="true">
+      <div id="iconScrim"></div>
+      <div
+        class="icon-picker-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="iconPickerTitle"
+      >
+        <div class="icon-picker-head">
+          <h3 id="iconPickerTitle">Escolher ícone</h3>
+          <button id="iconPickerClose" type="button" aria-label="Fechar">
+            ×
+          </button>
+        </div>
+        <div class="icon-picker-grid" id="iconPickerGrid"></div>
+        <div style="padding: 12px 16px; text-align: center">
+          <button id="iconPickerDone" type="button">Confirmar</button>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        var state = null;
+        var layout = '';
+        var confirming = {};
+        var sceneButtons = {};
+        var audioButtons = {};
+        var toastTimer = null;
+        var imageCollection = null;
+        var buttonImages = {};
+        var buttonIcons = {};
+        var visibilityButtons = {};
+        var visibilityState = {};
+        var visibilitySources = ['LT | EDITÁVEL', 'LT | ABERTURA'];
+        var settingsCollection = '';
+        var settingsImages = {};
+        var settingsManualScenes = [];
+        var settingsOpenPending = false;
+        var openSettingsOnLoad =
+          window.location.pathname === '/configurar' ||
+          window.location.pathname === '/configurar.html';
+
+        var editMode = false;
+        var customSceneNames = {};
+        var customAudioNames = {};
+        var sceneOrder = [];
+        var audioOrder = [];
+        var editTargetKey = null;
+
+        function normImageEntry(value) {
+          if (value && typeof value === 'object') return value;
+          if (typeof value === 'string') return { image: value, icon: '' };
+          return { image: '', icon: '' };
+        }
+
+        var ICONS = {
+          live: '<svg width="34" height="34" viewBox="0 0 34 34" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><circle cx="17" cy="17" r="14"/><path fill="#fff" d="M13 20l4-3-4-3z"/></svg>',
+          play: '<svg width="34" height="34" viewBox="0 0 34 34" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><path d="M12 10l10 7-10 7z"/></svg>',
+          rec: '<svg width="34" height="34" viewBox="0 0 34 34" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><circle cx="17" cy="17" r="13"/></svg>',
+          pause:
+            '<svg width="34" height="34" viewBox="0 0 34 34" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><rect x="12" y="10" width="5" height="14" rx="1"/><rect x="17" y="10" width="5" height="14" rx="1"/></svg>',
+          scene:
+            '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><rect x="7" y="7" width="20" height="20" rx="3"/><path d="M17 10v14M11 17l6-3 6 3"/></svg>',
+          audio:
+            '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><path d="M10 17h3v-10h-3z"/><path d="M13 12c1.5 0 2.8 1.1 3 2.5 0.2 1.4-0.7 2.5-2.2 2.5"/><path d="M16 12c2 0 3.8 1.4 4 3 0.2 1.6-1 3-3 3"/></svg>',
+          mute: '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><path d="M10 17h3v-10h-3z"/><line x1="16" y1="10" x2="23" y2="24"/><path d="M16 12c2 0 3.8 1.4 4 3 0.2 1.6-1 3-3 3"/></svg>',
+          warn: '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><path d="M17 10v8M17 22v-2"/><path d="M10.5 23.5h13M10.5 10.5h13"/></svg>',
+        };
+
+        var ICON_PACK = {
+          scene:
+            '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><rect x="7" y="7" width="20" height="20" rx="3"/><path d="M17 10v14M11 17l6-3 6 3"/></svg>',
+          audio:
+            '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><path d="M10 17h3v-10h-3z"/><path d="M13 12c1.5 0 2.8 1.1 3 2.5 0.2 1.4-0.7 2.5-2.2 2.5"/><path d="M16 12c2 0 3.8 1.4 4 3 0.2 1.6-1 3-3 3"/></svg>',
+          mute: '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><path d="M10 17h3v-10h-3z"/><line x1="16" y1="10" x2="23" y2="24"/><path d="M16 12c2 0 3.8 1.4 4 3 0.2 1.6-1 3-3 3"/></svg>',
+          play: '<svg width="34" height="34" viewBox="0 0 34 34" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><path d="M12 10l10 7-10 7z"/></svg>',
+          stop: '<svg width="34" height="34" viewBox="0 0 34 34" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><rect x="10" y="10" width="14" height="14"/></svg>',
+          pause:
+            '<svg width="34" height="34" viewBox="0 0 34 34" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><rect x="12" y="10" width="5" height="14" rx="1"/><rect x="17" y="10" width="5" height="14" rx="1"/></svg>',
+          record:
+            '<svg width="34" height="34" viewBox="0 0 34 34" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><circle cx="17" cy="17" r="13"/></svg>',
+          live: '<svg width="34" height="34" viewBox="0 0 34 34" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><circle cx="17" cy="17" r="14"/><path fill="#fff" d="M13 20l4-3-4-3z"/></svg>',
+          stream:
+            '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><path d="M9 17l8 5 8-5M17 6v22"/></svg>',
+          camera:
+            '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><path d="M7 17h20l-3-9H10l-3 9z"/><circle cx="17" cy="17" r="4"/></svg>',
+          mic: '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><path d="M17 9v10M17 19v-5M14 14h6M13 9c-1.7 0-3-1.3-3-3V5c0-1.7 1.3-3 3-3s3 1.3 3 3v1c0 1.7-1.3 3-3 3"/></svg>',
+          desktop:
+            '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><rect x="5" y="8" width="24" height="18" rx="2"/><path d="M17 12h0M17 29v-5"/></svg>',
+          chrome:
+            '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><circle cx="17" cy="17" r="13"/><path d="M17 4v13M17 30v-13M4 17h13M30 17H17"/></svg>',
+          folder:
+            '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><path d="M10 20v-6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v6"/><path d="M3 21v-2a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2"/></svg>',
+          music:
+            '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><path d="M12 3v17M21 3v17M12 20v3M21 20v3"/></svg>',
+          video:
+            '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><polygon points="15 8 27 17 15 26"/></svg>',
+          photo:
+            '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><rect x="7" y="7" width="20" height="20" rx="2"/><circle cx="17" cy="17" r="4"/></svg>',
+          chat: '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><path d="M21 11a3 3 0 0 1-3-3h4a3 3 0 0 1-3-3M17 20v-3c0-1.1.9-2 2-2h4"/></svg>',
+          settings:
+            '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><circle cx="17" cy="17" r="9"/><path d="M17 3v4M17 27v4M3 17h4M27 17h4M7.1 7.1l1.4 1.4M25.5 25.5l1.4 1.4M7.1 25.5l1.4-1.4M25.5 7.1l1.4-1.4"/></svg>',
+          power:
+            '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><path d="M17 12c-2.2 0-4 1.8-4 4v5M17 22l-3 3M17 22l3 3"/></svg>',
+          user: '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
+          key: '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><path d="M25 9l-7 7M19 23l-7-7"/></svg>',
+          lock: '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><rect x="12" y="13" width="10" height="12" rx="2" ry="2"/><path d="M17 13v-2M17 25v-2"/></svg>',
+          tag: '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><path d="M11 7H4l5 5M11 7l6 6M11 7l3-4"/></svg>',
+          star: '<svg width="34" height="34" viewBox="0 0 34 34" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><path d="M17 5l1.7 5.2L25 12.7l-4 3.9 1.7 5.2L17 19.5l-5.1 3.5L8.3 16.6l-4-3.9L15.3 10.2z"/></svg>',
+          heart:
+            '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><path d="M17 19l-5-4c-2-1.6-3-4-1-6 1-1.4 3-1.4 4 0L17 10l3 4c1 1.4 3 4.4 1 6z"/></svg>',
+          crown:
+            '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><path d="M17 7l-3 4M20 7l-3 4M14 11h6v5h-6z"/></svg>',
+          shield:
+            '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><path d="M17 8c-5 0-8 4-8 8v6c0 3 3 5 8 5s8-2 8-5V16c0-4-3-8-8-8"/></svg>',
+          target:
+            '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><circle cx="17" cy="17" r="13"/><circle cx="17" cy="17" r="9"/><circle cx="17" cy="17" r="5"/><circle cx="17" cy="17" r="1"/></svg>',
+          dice: '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><rect x="10" y="10" width="14" height="14" rx="2"/><path d="M13 13h1M17 13h1M21 13h1M13 17h1M17 17h1M21 17h1M13 21h1M17 21h1M21 21h1"/></svg>',
+          none: '',
+        };
+
+        var selectedIcon = {};
+        var iconPickerTargetKey = null;
+
+        function $(id) {
+          return document.getElementById(id);
+        }
+
+        function request(method, path, body, done) {
+          var x = new XMLHttpRequest();
+          var separator = path.indexOf('?') >= 0 ? '&' : '?';
+          x.open(method, path + separator + 't=' + new Date().getTime(), true);
+          x.timeout = 5000;
+          x.onreadystatechange = function () {
+            if (x.readyState !== 4) return;
+            var data = null;
+            if (x.status === 200) {
+              try {
+                data = JSON.parse(x.responseText);
+              } catch (e) {
+                data = null;
+              }
+            }
+            done(data);
+          };
+          if (body) x.setRequestHeader('Content-Type', 'application/json');
+          x.send(body ? JSON.stringify(body) : null);
+        }
+
+        function setSettingsStatus(text, cls) {
+          var el = $('settingsStatus');
+          el.className = cls || '';
+          el.textContent = text;
+        }
+
+        function addSettingsOption(name) {
+          var option = document.createElement('option');
+          option.value = name;
+          option.textContent = name;
+          $('collectionSelect').appendChild(option);
+        }
+
+        function loadSettingsForCollection() {
+          settingsCollection = $('collectionSelect').value || '';
+          settingsImages = {};
+          settingsManualScenes = [];
+          if (!settingsCollection) {
+            renderSettingsRows();
+            setSettingsStatus('Informe uma coleção para começar.');
+            return;
+          }
+          var collection = settingsCollection;
+          setSettingsStatus(
+            'Mudando coleção do OBS para “' + collection + '”…',
+          );
+          request(
+            'POST',
+            '/api/set-scene-collection',
+            { collectionName: collection },
+            function (data) {
+              if (settingsCollection !== collection) return;
+              if (data && data.error) {
+                setSettingsStatus(
+                  'Erro ao mudar coleção: ' + data.error,
+                  'error',
+                );
+                return;
+              }
+              setSettingsStatus(
+                'Carregando imagens da coleção “' + collection + '”…',
+              );
+              request(
+                'GET',
+                '/api/button-images?collection=' +
+                  encodeURIComponent(collection),
+                null,
+                function (data) {
+                  if (settingsCollection !== collection) return;
+                  if (!data || !data.images) {
+                    setSettingsStatus(
+                      'Não foi possível carregar as imagens desta coleção.',
+                      'error',
+                    );
+                    return;
+                  }
+                  settingsImages = {};
+                  selectedIcon = {};
+                  for (var k in data.images) {
+                    if (!Object.prototype.hasOwnProperty.call(data.images, k))
+                      continue;
+                    var entry = normImageEntry(data.images[k]);
+                    settingsImages[k] = entry;
+                    selectedIcon[k] = entry.icon || '';
+                  }
+                  renderSettingsRows();
+                  setSettingsStatus(
+                    'Escolha as imagens e salve. A configuração é desta coleção.',
+                  );
+                },
+              );
+            },
+          );
+        }
+
+        function makeSettingsRow(key, label, seen) {
+          if (seen[key]) return;
+          seen[key] = true;
+          var row = document.createElement('div');
+          var card = document.createElement('div');
+          var title = document.createElement('h3');
+          var preview = document.createElement('div');
+          var actions = document.createElement('div');
+          var iconWrap = document.createElement('div');
+          var fileLabel = document.createElement('label');
+          var fileInput = document.createElement('input');
+          var remove = document.createElement('button');
+          row.className = 'settings-row';
+          card.className = 'settings-card';
+          title.textContent = label;
+          var entry = normImageEntry(settingsImages[key]);
+          var imageUrl = entry.image || '';
+          var chosenIcon = entry.icon || selectedIcon[key] || '';
+          preview.className = imageUrl
+            ? 'settings-preview'
+            : 'settings-preview empty';
+          if (imageUrl)
+            preview.style.backgroundImage = 'url("' + imageUrl + '")';
+          preview.style.backgroundImage = imageUrl
+            ? 'url("' + imageUrl + '")'
+            : 'none';
+          actions.className = 'settings-actions';
+          var iconButton = document.createElement('button');
+          iconButton.type = 'button';
+          iconButton.className = 'choose-icon-btn';
+          iconButton.textContent = chosenIcon
+            ? 'Ícone: ' + chosenIcon
+            : 'Escolher ícone';
+          iconButton.onclick = function () {
+            iconPickerTargetKey = key;
+            renderIconPicker(chosenIcon || '');
+            $('iconPickerModal').className = 'open';
+            $('iconPickerModal').setAttribute('aria-hidden', 'false');
+          };
+          fileLabel.className = 'settings-file';
+          fileLabel.appendChild(document.createTextNode('Arquivo'));
+          fileInput.type = 'file';
+          fileInput.accept = 'image/png,image/jpeg,image/gif,image/webp';
+          fileLabel.appendChild(fileInput);
+          var urlInput = document.createElement('input');
+          urlInput.type = 'text';
+          urlInput.className = 'settings-url';
+          urlInput.placeholder = 'https://exemplo.com/imagem.png';
+          urlInput.value = imageUrl;
+          var applyUrl = document.createElement('button');
+          applyUrl.type = 'button';
+          applyUrl.className = 'settings-row button';
+          applyUrl.textContent = 'Aplicar';
+          applyUrl.onclick = function () {
+            var val = urlInput.value.replace(/^\s+|\s+$/g, '');
+            if (!val) {
+              setSettingsStatus('Informe uma URL válida.', 'error');
+              return;
+            }
+            if (!/^https?:\/\/\S+$/i.test(val)) {
+              setSettingsStatus(
+                'Use uma URL http:// ou https:// válida.',
+                'error',
+              );
+              return;
+            }
+            entry.image = val;
+            settingsImages[key] = entry;
+            preview.className = 'settings-preview';
+            preview.style.backgroundImage = 'url("' + val + '")';
+            remove.disabled = false;
+            setSettingsStatus(
+              'URL de imagem definida. Clique em “Salvar imagens” para gravar no JSON.',
+            );
+          };
+          remove.type = 'button';
+          remove.className = 'remove-image';
+          remove.textContent = 'Remover';
+          remove.disabled = !imageUrl;
+          fileInput.onchange = function () {
+            var file = this.files && this.files[0];
+            if (!file) return;
+            if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) {
+              setSettingsStatus(
+                'Formato não suportado. Use PNG, JPEG, GIF ou WebP.',
+                'error',
+              );
+              this.value = '';
+              return;
+            }
+            if (file.size > 2 * 1024 * 1024) {
+              setSettingsStatus('Cada imagem deve ter até 2 MiB.', 'error');
+              this.value = '';
+              return;
+            }
+            var reader = new FileReader();
+            reader.onload = function () {
+              entry.image = reader.result;
+              settingsImages[key] = entry;
+              urlInput.value = reader.result;
+              preview.className = 'settings-preview';
+              preview.style.backgroundImage = 'url("' + reader.result + '")';
+              remove.disabled = false;
+              setSettingsStatus(
+                'Imagem carregada. Clique em “Salvar imagens” para gravar no JSON.',
+              );
+            };
+            reader.onerror = function () {
+              setSettingsStatus('Não foi possível ler esse arquivo.', 'error');
+            };
+            reader.readAsDataURL(file);
+          };
+          remove.onclick = function () {
+            entry.image = '';
+            settingsImages[key] = entry;
+            preview.className = 'settings-preview empty';
+            preview.style.backgroundImage = 'none';
+            remove.disabled = true;
+            setSettingsStatus(
+              'Imagem removida nesta edição. Salve para confirmar.',
+            );
+          };
+          actions.appendChild(iconButton);
+          actions.appendChild(fileLabel);
+          actions.appendChild(urlInput);
+          actions.appendChild(applyUrl);
+          actions.appendChild(remove);
+          card.appendChild(title);
+          card.appendChild(preview);
+          card.appendChild(actions);
+          row.appendChild(card);
+          $('settingsRows').appendChild(row);
+        }
+
+        function renderSettingsRows() {
+          var container = $('settingsRows'),
+            seen = {};
+          container.innerHTML = '';
+          makeSettingsRow('control:stream', 'Transmitir', seen);
+          makeSettingsRow('control:record', 'Gravar', seen);
+          makeSettingsRow('control:pause', 'Pausar gravação', seen);
+          if (
+            state &&
+            state.connected &&
+            settingsCollection === state.sceneCollection
+          ) {
+            (state.scenes || []).forEach(function (name) {
+              makeSettingsRow('scene:' + name, name, seen);
+            });
+            (state.audio || []).forEach(function (item) {
+              makeSettingsRow('audio:' + item.name, item.name, seen);
+            });
+          }
+          for (var key in settingsImages) {
+            if (!Object.prototype.hasOwnProperty.call(settingsImages, key))
+              continue;
+            if (key.indexOf('scene:') === 0)
+              makeSettingsRow(key, key.substring(6), seen);
+            else if (key.indexOf('audio:') === 0)
+              makeSettingsRow(key, key.substring(6), seen);
+          }
+          settingsManualScenes.forEach(function (name) {
+            var k = 'scene:' + name;
+            if (!settingsImages[k]) settingsImages[k] = normImageEntry('');
+            if (selectedIcon[k] === undefined) selectedIcon[k] = '';
+            makeSettingsRow(k, name, seen);
+          });
+        }
+
+        function openImageSettings() {
+          $('imageModal').className = 'open';
+          $('imageModal').setAttribute('aria-hidden', 'false');
+          if (!state) {
+            settingsOpenPending = true;
+            setSettingsStatus('Carregando informações do OBS…');
+            return;
+          }
+          settingsOpenPending = false;
+          var select = $('collectionSelect');
+          select.innerHTML = '';
+          var names = state.sceneCollections || [];
+          var found = false;
+          names.forEach(function (name) {
+            addSettingsOption(name);
+            if (name === state.sceneCollection) found = true;
+          });
+          if (state.sceneCollection && !found)
+            addSettingsOption(state.sceneCollection);
+          if (select.options.length)
+            select.value = state.sceneCollection || select.options[0].value;
+          if (!state.connected)
+            setSettingsStatus(
+              'OBS desconectado. Você pode selecionar uma coleção manualmente.',
+              'error',
+            );
+          loadSettingsForCollection();
+        }
+
+        function closeImageSettings() {
+          $('imageModal').className = '';
+          $('imageModal').setAttribute('aria-hidden', 'true');
+        }
+
+        function renderIconPicker(selectedName) {
+          var grid = $('iconPickerGrid');
+          grid.innerHTML = '';
+          var empty = document.createElement('div');
+          empty.className =
+            'icon-picker-item' + (selectedName === '' ? ' selected' : '');
+          empty.title = 'Sem ícone';
+          empty.innerHTML = '';
+          empty.onclick = function () {
+            selectIconPicker('');
+          };
+          grid.appendChild(empty);
+          Object.keys(ICON_PACK).forEach(function (name) {
+            var item = document.createElement('div');
+            item.className =
+              'icon-picker-item' + (selectedName === name ? ' selected' : '');
+            item.title = name;
+            item.innerHTML = ICON_PACK[name];
+            item.onclick = function () {
+              selectIconPicker(name);
+            };
+            grid.appendChild(item);
+          });
+        }
+
+        function selectIconPicker(name) {
+          var items = $('iconPickerGrid').children;
+          for (var i = 0; i < items.length; i++) {
+            items[i].className =
+              'icon-picker-item' +
+              (i === 0 && name === ''
+                ? ' selected'
+                : items[i].title === name
+                  ? ' selected'
+                  : '');
+          }
+          iconPickerSelected = name;
+        }
+
+        var iconPickerSelected = '';
+
+        function closeIconPicker() {
+          $('iconPickerModal').className = '';
+          $('iconPickerModal').setAttribute('aria-hidden', 'true');
+          if (iconPickerTargetKey) {
+            var entry = normImageEntry(settingsImages[iconPickerTargetKey]);
+            entry.icon = iconPickerSelected;
+            settingsImages[iconPickerTargetKey] = entry;
+            selectedIcon[iconPickerTargetKey] = iconPickerSelected;
+            renderSettingsRows();
+            setSettingsStatus(
+              'Ícone selecionado: ' + (iconPickerSelected || 'nenhum'),
+            );
+          }
+          iconPickerTargetKey = null;
+          iconPickerSelected = '';
+        }
+
+        function addManualCollection() {
+          var input = $('collectionName');
+          var name = input.value.replace(/^\s+|\s+$/g, '');
+          if (!name) {
+            setSettingsStatus('Digite o nome da coleção.', 'error');
+            return;
+          }
+          var select = $('collectionSelect'),
+            exists = false;
+          for (var i = 0; i < select.options.length; i++) {
+            if (select.options[i].value === name) exists = true;
+          }
+          if (!exists) addSettingsOption(name);
+          select.value = name;
+          input.value = '';
+          loadSettingsForCollection();
+        }
+
+        function addManualScene() {
+          var input = $('sceneName');
+          var name = input.value.replace(/^\s+|\s+$/g, '');
+          if (!name) {
+            setSettingsStatus('Digite o nome da cena.', 'error');
+            return;
+          }
+          if (
+            settingsManualScenes.indexOf(name) < 0 &&
+            !(
+              state &&
+              settingsCollection === state.sceneCollection &&
+              (state.scenes || []).indexOf(name) >= 0
+            )
+          )
+            settingsManualScenes.push(name);
+          input.value = '';
+          renderSettingsRows();
+          setSettingsStatus(
+            'Botão “' + name + '” adicionado. Escolha a imagem e salve.',
+          );
+        }
+
+        function saveSettingsImages() {
+          if (!settingsCollection) {
+            setSettingsStatus(
+              'Selecione ou informe uma coleção antes de salvar.',
+              'error',
+            );
+            return;
+          }
+          var flatImages = {};
+          var flatIcons = {};
+          for (var k in settingsImages) {
+            if (!Object.prototype.hasOwnProperty.call(settingsImages, k))
+              continue;
+            var entry = normImageEntry(settingsImages[k]);
+            if (entry.image) flatImages[k] = entry.image;
+            if (entry.icon) flatIcons[k] = entry.icon;
+          }
+          $('saveImages').disabled = true;
+          setSettingsStatus('Salvando imagens…');
+          request(
+            'POST',
+            '/api/button-images',
+            {
+              collection: settingsCollection,
+              images: flatImages,
+              icons: flatIcons,
+            },
+            function (data) {
+              $('saveImages').disabled = false;
+              if (!data) {
+                setSettingsStatus(
+                  'Não foi possível salvar. Confira o tamanho e o formato das imagens.',
+                  'error',
+                );
+                return;
+              }
+              settingsImages = {};
+              selectedIcon = {};
+              for (var k in data.images || {}) {
+                if (!Object.prototype.hasOwnProperty.call(data.images, k))
+                  continue;
+                settingsImages[k] = normImageEntry(data.images[k]);
+                selectedIcon[k] = settingsImages[k].icon || '';
+              }
+              for (var ik in data.icons || {}) {
+                if (!Object.prototype.hasOwnProperty.call(data.icons, ik))
+                  continue;
+                if (!settingsImages[ik])
+                  settingsImages[ik] = normImageEntry('');
+                settingsImages[ik].icon = data.icons[ik];
+                selectedIcon[ik] = data.icons[ik];
+              }
+              if (state && settingsCollection === state.sceneCollection) {
+                buttonImages = {};
+                for (var bk in settingsImages) {
+                  if (settingsImages[bk].image)
+                    buttonImages[bk] = settingsImages[bk].image;
+                }
+                imageCollection = settingsCollection;
+                paint();
+              }
+              renderSettingsRows();
+              setSettingsStatus(
+                'Imagens e ícones salvos no imagens_botoes.json para “' +
+                  settingsCollection +
+                  '”.',
+                'success',
+              );
+            },
+          );
+        }
+
+        function bindSettingsControls() {
+          $('openSettings').onclick = openImageSettings;
+          $('closeSettings').onclick = closeImageSettings;
+          $('modalScrim').onclick = closeImageSettings;
+          $('collectionSelect').onchange = loadSettingsForCollection;
+          $('addCollection').onclick = addManualCollection;
+          $('addScene').onclick = addManualScene;
+          $('saveImages').onclick = saveSettingsImages;
+          $('iconPickerClose').onclick = closeIconPicker;
+          $('iconScrim').onclick = closeIconPicker;
+          $('iconPickerDone').onclick = closeIconPicker;
+          $('tabImages').onclick = function () {
+            $('tabImages').className = 'tab-btn active';
+            $('tabDevice').className = 'tab-btn';
+            $('panelImages').className = 'tab-panel active';
+            $('panelDevice').className = 'tab-panel';
+          };
+          $('tabDevice').onclick = function () {
+            $('tabDevice').className = 'tab-btn active';
+            $('tabImages').className = 'tab-btn';
+            $('tabNeo').className = 'tab-btn';
+            $('panelDevice').className = 'tab-panel active';
+            $('panelImages').className = 'tab-panel';
+            $('panelNeo').className = 'tab-panel';
+            loadDeviceConfig();
+          };
+          $('tabNeo').onclick = function () {
+            $('tabNeo').className = 'tab-btn active';
+            $('tabImages').className = 'tab-btn';
+            $('tabDevice').className = 'tab-btn';
+            $('panelNeo').className = 'tab-panel active';
+            $('panelImages').className = 'tab-panel';
+            $('panelDevice').className = 'tab-panel';
+            loadNeoConfig();
+          };
+          $('perfilSalvar').onclick = salvarPerfil;
+          document.addEventListener(
+            'keydown',
+            function (event) {
+              if (event.keyCode === 27) {
+                if ($('iconPickerModal').className === 'open')
+                  closeIconPicker();
+                else closeImageSettings();
+              }
+            },
+            false,
+          );
+        }
+
+        function loadCustomizations() {
+          try {
+            var data = localStorage.getItem('obs_deck_custom');
+            if (data) {
+              var parsed = JSON.parse(data);
+              customSceneNames = parsed.customSceneNames || {};
+              customAudioNames = parsed.customAudioNames || {};
+              sceneOrder = parsed.sceneOrder || [];
+              audioOrder = parsed.audioOrder || [];
+            }
+          } catch (e) {}
+        }
+
+        function saveCustomizations() {
+          try {
+            localStorage.setItem(
+              'obs_deck_custom',
+              JSON.stringify({
+                customSceneNames: customSceneNames,
+                customAudioNames: customAudioNames,
+                sceneOrder: sceneOrder,
+                audioOrder: audioOrder,
+              }),
+            );
+          } catch (e) {}
+        }
+
+        function toggleEditMode() {
+          if (editMode) exitEditMode();
+          else enterEditMode();
+        }
+
+        function enterEditMode() {
+          editMode = true;
+          document.body.classList.add('edit-mode');
+          $('editModeBtn').className = 'config-link edit-active';
+          $('editModeBtn').textContent = 'Sair edição';
+          paint();
+        }
+
+        function exitEditMode() {
+          editMode = false;
+          document.body.classList.remove('edit-mode');
+          $('editModeBtn').className = 'config-link';
+          $('editModeBtn').textContent = 'Editar';
+          editTargetKey = null;
+          saveCustomizations();
+          paint();
+        }
+
+        function getDisplayName(key, type) {
+          if (type === 'scene') return customSceneNames[key] || key;
+          if (type === 'audio') return customAudioNames[key] || key;
+          return key;
+        }
+
+        function renameItem(key, type, newName) {
+          if (!newName || !newName.trim()) return;
+          newName = newName.trim();
+          if (type === 'scene') customSceneNames[key] = newName;
+          else if (type === 'audio') customAudioNames[key] = newName;
+          saveCustomizations();
+          paint();
+        }
+
+        function removeItem(key, type) {
+          if (type === 'scene') {
+            delete customSceneNames[key];
+            var idx = sceneOrder.indexOf(key);
+            if (idx >= 0) sceneOrder.splice(idx, 1);
+          } else if (type === 'audio') {
+            delete customAudioNames[key];
+            var idx = audioOrder.indexOf(key);
+            if (idx >= 0) audioOrder.splice(idx, 1);
+          }
+          saveCustomizations();
+          paint();
+        }
+
+        function moveItem(key, type, direction) {
+          var order = type === 'scene' ? sceneOrder : audioOrder;
+          var idx = order.indexOf(key);
+          if (idx < 0) return;
+          var newIdx = direction === -1 ? idx - 1 : idx + 1;
+          if (newIdx < 0 || newIdx >= order.length) return;
+          order.splice(idx, 1);
+          order.splice(newIdx, 0, key);
+          saveCustomizations();
+          paint();
+        }
+
+        function bindEditModeControls() {
+          $('editModeBtn').onclick = toggleEditMode;
+          document.addEventListener(
+            'keydown',
+            function (event) {
+              if (event.keyCode === 27 && editMode) exitEditMode();
+            },
+            false,
+          );
+        }
+
+        function addEditControls(btn, type, key, gridEl) {
+          var controls = document.createElement('div');
+          controls.className = 'edit-controls';
+
+          var btnRename = document.createElement('button');
+          btnRename.className = 'edit-btn';
+          btnRename.title = 'Renomear';
+          btnRename.textContent = '✎';
+          btnRename.onclick = function (e) {
+            e.stopPropagation();
+            startRename(key, type);
+          };
+          controls.appendChild(btnRename);
+
+          var btnRemove = document.createElement('button');
+          btnRemove.className = 'edit-btn remove';
+          btnRemove.title = 'Remover';
+          btnRemove.textContent = '×';
+          btnRemove.onclick = function (e) {
+            e.stopPropagation();
+            removeItem(key, type);
+          };
+          controls.appendChild(btnRemove);
+
+          var btnUp = document.createElement('button');
+          btnUp.className = 'edit-btn';
+          btnUp.title = 'Mover para cima';
+          btnUp.textContent = '▲';
+          btnUp.onclick = function (e) {
+            e.stopPropagation();
+            moveItem(key, type, -1);
+          };
+          controls.appendChild(btnUp);
+
+          var btnDown = document.createElement('button');
+          btnDown.className = 'edit-btn';
+          btnDown.title = 'Mover para baixo';
+          btnDown.textContent = '▼';
+          btnDown.onclick = function (e) {
+            e.stopPropagation();
+            moveItem(key, type, 1);
+          };
+          controls.appendChild(btnDown);
+
+          btn.outer.appendChild(controls);
+        }
+
+        function addAddControls(gridEl, type, s) {
+          var controls = document.createElement('div');
+          controls.className = 'edit-controls';
+          controls.style.justifyContent = 'center';
+          controls.style.marginTop = '8px';
+
+          var input = document.createElement('input');
+          input.type = 'text';
+          input.placeholder = 'Novo nome';
+          input.style.padding = '4px 8px';
+          input.style.borderRadius = '4px';
+          input.style.border = '1px solid #44464d';
+          input.style.background = '#222329';
+          input.style.color = '#f2f2f4';
+          input.style.fontSize = '12px';
+          input.style.minWidth = '100px';
+
+          var btnAdd = document.createElement('button');
+          btnAdd.className = 'edit-btn';
+          btnAdd.textContent = '+';
+          btnAdd.onclick = function () {
+            var val = input.value.trim();
+            if (!val) return;
+            var newKey = type === 'scene' ? 'scene:' + val : 'audio:' + val;
+            if (type === 'scene') {
+              customSceneNames[newKey] = val;
+              sceneOrder.push(newKey);
+            } else {
+              customAudioNames[newKey] = val;
+              audioOrder.push(newKey);
+            }
+            saveCustomizations();
+            input.value = '';
+            paint();
+          };
+          controls.appendChild(input);
+          controls.appendChild(btnAdd);
+
+          gridEl.appendChild(controls);
+        }
+
+        function startRename(key, type) {
+          var currentName = getDisplayName(key, type);
+          var newName = prompt(
+            'Novo nome para "' + currentName + '":',
+            currentName,
+          );
+          if (newName !== null) {
+            renameItem(key, type, newName);
+          }
+        }
+
+        function loadDeviceConfig() {
+          request('GET', '/api/config', null, function (data) {
+            if (!data) return;
+            $('configSenha').value = data.senha || '';
+            $('configObsHost').value = data.obs_host || 'localhost';
+            $('configObsPorta').value = data.obs_porta || 4455;
+            $('configPorta').value = data.porta || 8000;
+            renderAudioChips(data.audio || []);
+            $('deviceConfigStatus').textContent = '';
+            var conn = data.connection || {};
+            var el = $('deviceConnectionStatus');
+            if (conn.connected) {
+              el.textContent =
+                'Conectado ao OBS em ' + conn.host + ':' + conn.port;
+              el.style.color = '#73dfa0';
+            } else {
+              el.textContent = 'Desconectado do OBS';
+              if (conn.error) el.textContent += ': ' + conn.error;
+              el.style.color = '#ff9292';
+            }
+          });
+          loadPerfis();
+        }
+
+        function loadPerfis() {
+          request('GET', '/api/perfis', null, function (data) {
+            if (!data) return;
+            renderPerfilList(data);
+          });
+        }
+
+        function renderPerfilList(data) {
+          var container = $('perfilLista');
+          container.innerHTML = '';
+          var perfis = data.perfis || {};
+          var ativo = data.ativo;
+          var nomes = Object.keys(perfis);
+          if (nomes.length === 0) {
+            container.innerHTML =
+              '<div style="color:#878993;font-size:12px;padding:8px;">Nenhum perfil salvo</div>';
+            return;
+          }
+          nomes.forEach(function (nome) {
+            var item = document.createElement('div');
+            item.className = 'perfil-item' + (nome === ativo ? ' ativo' : '');
+            var nomeEl = document.createElement('span');
+            nomeEl.className = 'perfil-nome';
+            nomeEl.textContent = nome;
+            item.appendChild(nomeEl);
+            var btnCarregar = document.createElement('button');
+            btnCarregar.className = 'perfil-btn carregar';
+            btnCarregar.textContent = nome === ativo ? 'Ativo' : 'Carregar';
+            btnCarregar.disabled = nome === ativo;
+            btnCarregar.onclick = function () {
+              carregarPerfil(nome);
+            };
+            item.appendChild(btnCarregar);
+            var btnExcluir = document.createElement('button');
+            btnExcluir.className = 'perfil-btn excluir';
+            btnExcluir.textContent = 'Excluir';
+            btnExcluir.onclick = function () {
+              excluirPerfil(nome);
+            };
+            item.appendChild(btnExcluir);
+            container.appendChild(item);
+          });
+        }
+
+        function salvarPerfil() {
+          var nomeInput = $('perfilNome');
+          var nome = nomeInput.value.replace(/^\s+|\s+$/g, '');
+          if (!nome) {
+            setDeviceConfigStatus('Informe um nome para o perfil.', 'error');
+            return;
+          }
+          var senha = $('configSenha').value;
+          var obsHost =
+            $('configObsHost').value.replace(/^\s+|\s+$/g, '') || 'localhost';
+          var obsPorta = parseInt($('configObsPorta').value, 10) || 4455;
+          var porta = parseInt($('configPorta').value, 10) || 8000;
+          var audio = deviceAudioList.slice();
+          request(
+            'POST',
+            '/api/perfis',
+            {
+              action: 'salvar',
+              nome: nome,
+              senha: senha,
+              obs_host: obsHost,
+              obs_porta: obsPorta,
+              porta: porta,
+              audio: audio,
+            },
+            function (data) {
+              if (!data) {
+                setDeviceConfigStatus(
+                  'Não foi possível salvar o perfil.',
+                  'error',
+                );
+                return;
+              }
+              if (data.error) {
+                setDeviceConfigStatus(data.error, 'error');
+                return;
+              }
+              setDeviceConfigStatus(
+                'Perfil "' + nome + '" salvo com sucesso.',
+                'success',
+              );
+              nomeInput.value = '';
+              loadPerfis();
+            },
+          );
+        }
+
+        function carregarPerfil(nome) {
+          request(
+            'POST',
+            '/api/perfis',
+            {
+              action: 'carregar',
+              nome: nome,
+            },
+            function (data) {
+              if (!data) {
+                setDeviceConfigStatus(
+                  'Não foi possível carregar o perfil.',
+                  'error',
+                );
+                return;
+              }
+              if (data.error) {
+                setDeviceConfigStatus(data.error, 'error');
+                return;
+              }
+              setDeviceConfigStatus(
+                'Perfil "' + nome + '" carregado. Reconectando ao OBS...',
+                'success',
+              );
+              setTimeout(function () {
+                loadDeviceConfig();
+                loadPerfis();
+              }, 1000);
+            },
+          );
+        }
+
+        function excluirPerfil(nome) {
+          if (!confirm('Excluir o perfil "' + nome + '"?')) return;
+          request(
+            'POST',
+            '/api/perfis',
+            {
+              action: 'excluir',
+              nome: nome,
+            },
+            function (data) {
+              if (!data) {
+                setDeviceConfigStatus(
+                  'Não foi possível excluir o perfil.',
+                  'error',
+                );
+                return;
+              }
+              if (data.error) {
+                setDeviceConfigStatus(data.error, 'error');
+                return;
+              }
+              setDeviceConfigStatus(
+                'Perfil "' + nome + '" excluído.',
+                'success',
+              );
+              loadPerfis();
+            },
+          );
+        }
+
+        function setDeviceConfigStatus(text, cls) {
+          var el = $('deviceConfigStatus');
+          el.textContent = text;
+          el.className = cls || '';
+        }
+
+        var deviceAudioList = [];
+
+        function renderAudioChips(audio) {
+          deviceAudioList = audio.slice();
+          var container = $('configAudioList');
+          container.innerHTML = '';
+          deviceAudioList.forEach(function (name, index) {
+            var chip = document.createElement('div');
+            chip.className = 'config-audio-chip';
+            chip.textContent = name;
+            var remove = document.createElement('button');
+            remove.textContent = '×';
+            remove.onclick = function () {
+              deviceAudioList.splice(index, 1);
+              renderAudioChips(deviceAudioList);
+            };
+            chip.appendChild(remove);
+            container.appendChild(chip);
+          });
+        }
+
+        $('configAudioAdd').onclick = function () {
+          var input = $('configAudioInput');
+          var name = input.value.replace(/^\s+|\s+$/g, '');
+          if (!name) return;
+          if (deviceAudioList.indexOf(name) < 0) {
+            deviceAudioList.push(name);
+            renderAudioChips(deviceAudioList);
+          }
+          input.value = '';
+        };
+
+        $('configAudioRefresh').onclick = function () {
+          request('POST', '/api/refresh-audio', null, function (data) {
+            if (!data) {
+              setDeviceConfigStatus('Não foi possível atualizar áudio.', 'error');
+              return;
+            }
+            if (data.error) {
+              setDeviceConfigStatus(data.error, 'error');
+              return;
+            }
+            var inputs = data.audio_inputs || [];
+            renderAudioChips(inputs);
+            deviceAudioList = inputs.slice();
+            setDeviceConfigStatus('Áudio atualizado: ' + inputs.length + ' fontes encontradas.', 'success');
+          });
+        };
+
+        function saveDeviceConfig() {
+          var senha = $('configSenha').value;
+          var obsHost =
+            $('configObsHost').value.replace(/^\s+|\s+$/g, '') || 'localhost';
+          var obsPorta = parseInt($('configObsPorta').value, 10) || 4455;
+          var porta = parseInt($('configPorta').value, 10) || 8000;
+          var audio = deviceAudioList.slice();
+
+          request(
+            'POST',
+            '/api/config',
+            {
+              senha: senha,
+              obs_host: obsHost,
+              obs_porta: obsPorta,
+              porta: porta,
+              audio: audio,
+            },
+            function (data) {
+              if (!data) {
+                $('deviceConfigStatus').textContent =
+                  'Não foi possível salvar.';
+                $('deviceConfigStatus').className = 'error';
+                return;
+              }
+              if (data.error) {
+                $('deviceConfigStatus').textContent = data.error;
+                $('deviceConfigStatus').className = 'error';
+                return;
+              }
+              $('deviceConfigStatus').textContent =
+                'Dispositivo salvo. A conexão com o OBS será refeita.';
+              $('deviceConfigStatus').className = 'success';
+              setTimeout(function () {
+                $('deviceConfigStatus').textContent = '';
+              }, 3000);
+            },
+          );
+        }
+
+        $('saveDeviceConfig').onclick = saveDeviceConfig;
+
+        var neoCameras = [];
+
+        function setNeoConfigStatus(text, cls) {
+          var el = $('neoConfigStatus');
+          el.textContent = text;
+          el.className = cls || '';
+        }
+
+        function loadNeoConfig() {
+          request('GET', '/api/neo-cameras', null, function (data) {
+            if (!data) return;
+            neoCameras = (data.cameras || []).slice();
+            renderNeoList();
+            $('neoConfigStatus').textContent = '';
+          });
+        }
+
+        function renderNeoList() {
+          var container = $('neoLista');
+          container.innerHTML = '';
+          if (neoCameras.length === 0) {
+            container.innerHTML =
+              '<div style="color:#878993;font-size:12px;padding:8px;">Nenhuma câmera cadastrada</div>';
+            return;
+          }
+          neoCameras.forEach(function (cam, index) {
+            var item = document.createElement('div');
+            item.className = 'neo-cam';
+            var nome = document.createElement('h4');
+            nome.textContent = cam.nome;
+            item.appendChild(nome);
+            var info = document.createElement('div');
+            info.textContent =
+              cam.host + ':' + cam.porta + '  |  neo id: ' + (cam.neo_id || '(vazio)');
+            info.style.color = '#9a9aa3';
+            info.style.fontSize = '12px';
+            info.style.marginBottom = '6px';
+            item.appendChild(info);
+            var controles = document.createElement('div');
+            controles.className = 'neo-controls';
+            function addBtn(label, comando, valor, cls) {
+              var b = document.createElement('button');
+              b.type = 'button';
+              b.className = 'neo-btn' + (cls ? ' ' + cls : '');
+              b.textContent = label;
+              b.onclick = function () {
+                enviarComandoNeo(cam.nome, comando, valor);
+              };
+              controles.appendChild(b);
+            }
+            addBtn('Pan Left', 'pan_left');
+            addBtn('Pan Right', 'pan_right');
+            addBtn('Tilt Up', 'tilt_up');
+            addBtn('Tilt Down', 'tilt_down');
+            addBtn('Zoom In', 'zoom_in');
+            addBtn('Zoom Out', 'zoom_out');
+            addBtn('Ligar', 'power_on');
+            addBtn('Desligar', 'power_off', '', 'danger');
+            item.appendChild(controles);
+            var status = document.createElement('div');
+            status.className = 'neo-status';
+            item.appendChild(status);
+            var remover = document.createElement('button');
+            remover.type = 'button';
+            remover.className = 'neo-btn danger';
+            remover.textContent = 'Remover';
+            remover.style.marginTop = '6px';
+            remover.onclick = function () {
+              removerNeoCam(index);
+            };
+            item.appendChild(remover);
+            container.appendChild(item);
+          });
+        }
+
+        function adicionarNeoCam() {
+          var nome = $('neoNome').value.replace(/^\s+|\s+$/g, '');
+          var host = $('neoHost').value.replace(/^\s+|\s+$/g, '');
+          var porta = parseInt($('neoPorta').value, 10) || 80;
+          var neoId = $('neoId').value.replace(/^\s+|\s+$/g, '');
+          if (!nome || !host) {
+            setNeoConfigStatus('Informe o nome e o host da câmera.', 'error');
+            return;
+          }
+          for (var i = 0; i < neoCameras.length; i++) {
+            if (neoCameras[i].nome === nome) {
+              setNeoConfigStatus('Já existe uma câmera com esse nome.', 'error');
+              return;
+            }
+          }
+          neoCameras.push({
+            nome: nome,
+            host: host,
+            porta: porta,
+            neo_id: neoId,
+          });
+          $('neoNome').value = '';
+          $('neoHost').value = '';
+          $('neoPorta').value = '';
+          $('neoId').value = '';
+          renderNeoList();
+          setNeoConfigStatus('Câmera adicionada. Salve para confirmar.', 'success');
+        }
+
+        function removerNeoCam(index) {
+          neoCameras.splice(index, 1);
+          renderNeoList();
+          setNeoConfigStatus('Câmera removida nesta edição. Salve para confirmar.', 'success');
+        }
+
+        function salvarNeoConfig() {
+          request(
+            'POST',
+            '/api/neo-cameras',
+            { action: 'salvar', cameras: neoCameras },
+            function (data) {
+              if (!data) {
+                setNeoConfigStatus('Não foi possível salvar as câmeras.', 'error');
+                return;
+              }
+              if (data.error) {
+                setNeoConfigStatus(data.error, 'error');
+                return;
+              }
+              neoCameras = (data.cameras || []).slice();
+              renderNeoList();
+              setNeoConfigStatus(
+                'Câmeras salvas com sucesso.',
+                'success',
+              );
+              setTimeout(function () {
+                $('neoConfigStatus').textContent = '';
+              }, 3000);
+            },
+          );
+        }
+
+        function enviarComandoNeo(nome, comando, valor) {
+          request(
+            'POST',
+            '/api/neo-cameras',
+            { action: 'comando', nome: nome, comando: comando, valor: valor },
+            function (data) {
+              if (!data) {
+                toast('Não foi possível enviar o comando.');
+                return;
+              }
+              if (data.error) {
+                toast('Erro ao enviar comando: ' + data.error);
+                return;
+              }
+              toast('Comando "' + comando + '" enviado para "' + nome + '".');
+            },
+          );
+        }
+
+        $('neoAdd').onclick = adicionarNeoCam;
+        $('saveNeoConfig').onclick = salvarNeoConfig;
+
+        function extractLedColor(imageUrl, callback) {
+          var img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = function () {
+            var canvas = document.createElement('canvas');
+            canvas.width = 32;
+            canvas.height = 32;
+            var ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, 32, 32);
+            var data = ctx.getImageData(0, 0, 32, 32).data;
+            var r = 0,
+              g = 0,
+              b = 0,
+              count = 0;
+            for (var i = 0; i < data.length; i += 4) {
+              if (data[i + 3] > 128) {
+                r += data[i];
+                g += data[i + 1];
+                b += data[i + 2];
+                count += 1;
+              }
+            }
+            if (count === 0) {
+              callback('#ffffff');
+            } else {
+              r = Math.round(r / count);
+              g = Math.round(g / count);
+              b = Math.round(b / count);
+              callback(
+                '#' +
+                  ('0' + r.toString(16)).slice(-2) +
+                  ('0' + g.toString(16)).slice(-2) +
+                  ('0' + b.toString(16)).slice(-2),
+              );
+            }
+          };
+          img.onerror = function () {
+            callback('#ffffff');
+          };
+          img.src = imageUrl;
+        }
+
+        function applyLedColor(buttonObj, color) {
+          if (!buttonObj || !buttonObj.face) return;
+          buttonObj.face.style.setProperty('--led-color', color);
+          if (buttonObj.face.className.indexOf('led-on') < 0) {
+            buttonObj.face.className = (
+              buttonObj.face.className + ' led-on'
+            ).replace(/^\s+|\s+$/g, '');
+          }
+        }
+
+        function removeLedColor(buttonObj) {
+          if (!buttonObj || !buttonObj.face) return;
+          buttonObj.face.style.removeProperty('--led-color');
+          buttonObj.face.className = buttonObj.face.className
+            .replace(/\sled-on\b/g, '')
+            .replace(/^\s+|\s+$/g, '');
+        }
+
+        function poll() {
+          request('GET', '/api/state', null, function (data) {
+            state = data;
+            paint();
+            if (openSettingsOnLoad || settingsOpenPending) {
+              openSettingsOnLoad = false;
+              openImageSettings();
+            }
+            setTimeout(poll, 1000);
+          });
+        }
+
+        function act(kind, name) {
+          request('POST', '/api/' + kind, { name: name }, function (data) {
+            if (!data) return;
+            if (data.message) toast(data.message);
+            state = data;
+            paint();
+          });
+        }
+
+        function toast(text) {
+          var el = $('toast');
+          el.textContent = text;
+          el.style.display = 'block';
+          clearTimeout(toastTimer);
+          toastTimer = setTimeout(function () {
+            el.style.display = 'none';
+          }, 4000);
+        }
+
+        function onTap(el, fn) {
+          var touched = false,
+            moved = false,
+            x0 = 0,
+            y0 = 0;
+          el.addEventListener(
+            'touchstart',
+            function (e) {
+              touched = true;
+              moved = false;
+              x0 = e.touches[0].clientX;
+              y0 = e.touches[0].clientY;
+              el.className = 'btn pressed';
+            },
+            false,
+          );
+          el.addEventListener(
+            'touchmove',
+            function (e) {
+              var t = e.touches[0];
+              if (
+                Math.abs(t.clientX - x0) > 10 ||
+                Math.abs(t.clientY - y0) > 10
+              ) {
+                moved = true;
+                el.className = 'btn';
+              }
+            },
+            false,
+          );
+          el.addEventListener(
+            'touchend',
+            function (e) {
+              el.className = 'btn';
+              if (!moved) {
+                e.preventDefault();
+                fn();
+              }
+            },
+            false,
+          );
+          el.addEventListener(
+            'touchcancel',
+            function () {
+              moved = true;
+              el.className = 'btn';
+            },
+            false,
+          );
+          el.addEventListener(
+            'click',
+            function () {
+              if (!touched) fn();
+            },
+            false,
+          );
+        }
+
+        function onSceneTap(el, shortFn, longFn) {
+          var touched = false,
+            moved = false,
+            x0 = 0,
+            y0 = 0,
+            timer = null,
+            longFired = false,
+            LONG_MS = 1000;
+          el.addEventListener(
+            'touchstart',
+            function (e) {
+              touched = true;
+              moved = false;
+              longFired = false;
+              x0 = e.touches[0].clientX;
+              y0 = e.touches[0].clientY;
+              el.className = 'btn pressed';
+              timer = setTimeout(function () {
+                timer = null;
+                longFired = true;
+                el.className = 'btn long';
+                if (longFn) longFn();
+              }, LONG_MS);
+            },
+            false,
+          );
+          el.addEventListener(
+            'touchmove',
+            function (e) {
+              var t = e.touches[0];
+              if (
+                Math.abs(t.clientX - x0) > 10 ||
+                Math.abs(t.clientY - y0) > 10
+              ) {
+                moved = true;
+                el.className = 'btn';
+                if (timer) {
+                  clearTimeout(timer);
+                  timer = null;
+                }
+              }
+            },
+            false,
+          );
+          el.addEventListener(
+            'touchend',
+            function (e) {
+              el.className = 'btn';
+              if (timer) {
+                clearTimeout(timer);
+                timer = null;
+              }
+              if (longFired) {
+                e.preventDefault();
+                return;
+              }
+              if (!moved) {
+                e.preventDefault();
+                if (shortFn) shortFn();
+              }
+            },
+            false,
+          );
+          el.addEventListener(
+            'touchcancel',
+            function () {
+              moved = true;
+              el.className = 'btn';
+              if (timer) {
+                clearTimeout(timer);
+                timer = null;
+              }
+              longFired = false;
+            },
+            false,
+          );
+          el.addEventListener(
+            'click',
+            function () {
+              if (!touched && !longFired && shortFn) shortFn();
+            },
+            false,
+          );
+        }
+
+        function makeButton(grid, fn, longFn) {
+          var outer = document.createElement('div'),
+            face = document.createElement('div'),
+            cell = document.createElement('div'),
+            icon = document.createElement('div'),
+            label = document.createElement('div'),
+            sub = document.createElement('div');
+          outer.className = 'btn';
+          face.className = 'face';
+          cell.className = 'cell';
+          icon.className = 'icon';
+          label.className = 'label';
+          sub.className = 'sub';
+          cell.appendChild(icon);
+          cell.appendChild(label);
+          cell.appendChild(sub);
+          face.appendChild(cell);
+          outer.appendChild(face);
+          grid.appendChild(outer);
+          if (longFn) {
+            onSceneTap(outer, fn, longFn);
+          } else {
+            onTap(outer, fn);
+          }
+          return {
+            face: face,
+            icon: icon,
+            label: label,
+            sub: sub,
+            outer: outer,
+            drawn: '',
+            image: '',
+          };
+        }
+
+        var LED_CLASSES = ['active', 'live', 'paused'];
+        var DEFAULT_LED_COLORS = {
+          active: '#2385ff',
+          live: '#f04444',
+          paused: '#d98a13',
+          on: '#1e7a3c',
+          confirm: '#d98a13',
+          muted: '#b23b3b',
+          off: '#222228',
+        };
+
+        function isAudioKey(key) {
+          return typeof key === 'string' && key.indexOf('audio:') === 0;
+        }
+
+        function getDefaultLedColor(cls) {
+          for (var i = 0; i < LED_CLASSES.length; i++) {
+            if (cls.indexOf(LED_CLASSES[i]) >= 0)
+              return DEFAULT_LED_COLORS[LED_CLASSES[i]];
+          }
+          if (cls.indexOf('confirm') >= 0) return DEFAULT_LED_COLORS.confirm;
+          if (cls.indexOf('muted') >= 0) return DEFAULT_LED_COLORS.muted;
+          if (cls.indexOf('off') >= 0) return DEFAULT_LED_COLORS.off;
+          return DEFAULT_LED_COLORS.off;
+        }
+
+        function isLedState(cls) {
+          for (var i = 0; i < LED_CLASSES.length; i++) {
+            if (cls.indexOf(LED_CLASSES[i]) >= 0) return true;
+          }
+          return false;
+        }
+
+        function draw(b, icon, label, sub, cls, image, packedIcon, volume) {
+          if (b.key && b.key.indexOf('audio:') === 0) {
+            console.log('draw audio:', b.key, 'volume=', volume, 'cls=', cls);
+          }
+          var key =
+            icon +
+            '|' +
+            label +
+            '|' +
+            sub +
+            '|' +
+            cls +
+            '|' +
+            (image || '') +
+            '|' +
+            (packedIcon || '') +
+            '|' +
+            (volume || 0);
+          image = image || '';
+          volume = volume || 0;
+          if (
+            b.drawn === key &&
+            b.image === image &&
+            b.packedIcon === packedIcon &&
+            b.vol === volume
+          )
+            return;
+          b.drawn = key;
+          b.image = image;
+          b.packedIcon = packedIcon;
+          b.vol = volume;
+          b.label.textContent = label;
+          b.sub.textContent = sub;
+          var ledOn = false;
+          var ledColor = '';
+          if (!isAudioKey(key) && isLedState(cls)) {
+            if (image) {
+              b.face.style.backgroundImage = 'url("' + image + '")';
+              b.icon.style.visibility = 'hidden';
+              b.icon.innerHTML = '';
+              ledOn = true;
+              extractLedColor(image, function (color) {
+                if (
+                  b.image === image &&
+                  isLedState(b.face.className) &&
+                  !isAudioKey(key)
+                ) {
+                  applyLedColor(b, color);
+                }
+              });
+            } else {
+              b.face.style.backgroundImage = '';
+              b.icon.style.visibility = '';
+              b.icon.innerHTML = packedIcon || icon;
+              ledOn = true;
+              ledColor = getDefaultLedColor(cls);
+            }
+          } else {
+            b.face.style.backgroundImage = image ? 'url("' + image + '")' : '';
+            b.icon.style.visibility = image ? 'hidden' : '';
+            b.icon.innerHTML = image ? '' : packedIcon || icon;
+            removeLedColor(b);
+          }
+          if (ledOn) {
+            applyLedColor(b, ledColor);
+          } else {
+            removeLedColor(b);
+          }
+          b.face.className =
+            'face ' +
+            cls +
+            (image ? ' has-image' : '') +
+            (ledOn ? ' led-on' : '');
+          updateVolumeMeter(b, volume, isAudioKey(key));
+        }
+
+        function updateVolumeMeter(b, volume, isAudio) {
+          var meter = b.volumeMeter;
+          if (!meter) {
+            meter = document.createElement('div');
+            meter.className = 'volume-meter';
+            b.face.appendChild(meter);
+            b.volumeMeter = meter;
+          }
+          console.log('updateVolumeMeter: key=', b.key, 'volume=', volume, 'isAudio=', isAudio);
+          if (isAudio && volume > 0) {
+            var pct = Math.min(100, Math.max(0, volume * 100));
+            var color = pct < 30 ? '#5fd88a' : pct < 70 ? '#fcd34d' : '#f04444';
+            meter.style.width = pct + '%';
+            meter.style.backgroundColor = color;
+            meter.style.display = 'block';
+            console.log('Meter visible: pct=' + pct + ' color=' + color);
+          } else {
+            meter.style.display = 'none';
+          }
+        }
+
+        function confirmFirst(key, needed, fn) {
+          if (!needed() || confirming[key]) {
+            clearTimeout(confirming[key]);
+            delete confirming[key];
+            fn();
+          } else {
+            confirming[key] = setTimeout(function () {
+              delete confirming[key];
+              paint();
+            }, 3000);
+          }
+          paint();
+        }
+
+        var controls = {
+          stream: makeButton($('controls'), function () {
+            confirmFirst(
+              'stream',
+              function () {
+                return true;
+              },
+              function () {
+                act('stream');
+              },
+            );
+          }),
+          record: makeButton($('controls'), function () {
+            confirmFirst(
+              'record',
+              function () {
+                return state && state.recording;
+              },
+              function () {
+                act('record');
+              },
+            );
+          }),
+          pause: makeButton($('controls'), function () {
+            if (state && state.recording) act('pause');
+          }),
+        };
+
+        function build(s) {
+          var scenesEl = $('scenes'),
+            audioEl = $('audio');
+          scenesEl.innerHTML = '';
+          audioEl.innerHTML = '';
+          sceneButtons = {};
+          audioButtons = {};
+
+          var sceneList = s.scenes.slice();
+          if (sceneOrder.length > 0) {
+            sceneList.sort(function (a, b) {
+              var ia = sceneOrder.indexOf(a);
+              var ib = sceneOrder.indexOf(b);
+              if (ia < 0) ia = 9999;
+              if (ib < 0) ib = 9999;
+              return ia - ib;
+            });
+          }
+
+          sceneList.forEach(function (name) {
+            var btn = makeButton(
+              scenesEl,
+              function () {
+                state.currentScene = name;
+                paint();
+                act('scene', name);
+              },
+              function () {
+                paint();
+                act('preview', name);
+              },
+            );
+            sceneButtons[name] = btn;
+            if (editMode) {
+              addEditControls(btn, 'scene', name, scenesEl);
+            }
+          });
+
+          var audioList = s.audio.slice();
+          if (audioOrder.length > 0) {
+            audioList.sort(function (a, b) {
+              var ia = audioOrder.indexOf(a.name);
+              var ib = audioOrder.indexOf(b.name);
+              if (ia < 0) ia = 9999;
+              if (ib < 0) ib = 9999;
+              return ia - ib;
+            });
+          }
+
+          audioList.forEach(function (a) {
+            var btn = makeButton(audioEl, function () {
+              state.audio.forEach(function (x) {
+                if (x.name === a.name) x.muted = !x.muted;
+              });
+              paint();
+              act('mute', a.name);
+            });
+            btn.key = 'audio:' + a.name;
+            audioButtons[a.name] = btn;
+            if (editMode) {
+              addEditControls(btn, 'audio', a.name, audioEl);
+            }
+          });
+          $('audioTitle').className = s.audio.length ? '' : 'hidden';
+
+          if (editMode) {
+            addAddControls(scenesEl, 'scene', s);
+            addAddControls(audioEl, 'audio', s);
+          }
+
+          var visEl = $('visibility');
+          var visTitle = $('visibilityTitle');
+          visEl.innerHTML = '';
+          visibilityButtons = {};
+          visibilityState = {};
+          visibilitySources.forEach(function (srcName) {
+            var key = 'vis:' + srcName;
+            visibilityState[srcName] = true;
+            visibilityButtons[key] = makeButton(visEl, function () {
+              visibilityState[srcName] = !visibilityState[srcName];
+              paint();
+              request(
+                'POST',
+                '/api/visibility',
+                { name: srcName },
+                function (data) {
+                  if (!data || data.error) {
+                    visibilityState[srcName] = !visibilityState[srcName];
+                    paint();
+                    var msg = data && data.error ? data.error : 'sem resposta';
+                    toast('Erro ao alternar visibilidade: ' + msg);
+                  }
+                },
+              );
+            });
+          });
+          visTitle.className = '';
+          $('visibility').style.display = '';
+        }
+
+        function paint() {
+          var s = state,
+            ok = !!(s && s.connected);
+          $('status').className = ok ? 'ok' : '';
+          $('statusText').textContent = ok
+            ? ' Conectado ao OBS'
+            : s
+              ? ' OBS desconectado: ' + s.error
+              : ' Sem conexão com o PC (o OBS Deck está rodando?)';
+          document.body.className = ok ? '' : 'offline';
+          if (!ok) return;
+
+          var collection = s.sceneCollection || '';
+          if (collection !== imageCollection) {
+            imageCollection = collection;
+            buttonImages = {};
+            buttonIcons = {};
+            if (collection) {
+              request(
+                'GET',
+                '/api/button-images?collection=' +
+                  encodeURIComponent(collection),
+                null,
+                function (data) {
+                  if (!data || !state || state.sceneCollection !== collection)
+                    return;
+                  buttonImages = {};
+                  buttonIcons = {};
+                  for (var k in data.images || {}) {
+                    if (!Object.prototype.hasOwnProperty.call(data.images, k))
+                      continue;
+                    buttonImages[k] = data.images[k];
+                  }
+                  for (var ik in data.icons || {}) {
+                    if (!Object.prototype.hasOwnProperty.call(data.icons, ik))
+                      continue;
+                    buttonIcons[ik] = data.icons[ik];
+                  }
+                  paint();
+                },
+              );
+            }
+          }
+
+          var names =
+            s.scenes.join('\n') +
+            '\n\n' +
+            s.audio
+              .map(function (a) {
+                return a.name;
+              })
+              .join('\n');
+          if (names !== layout) {
+            layout = names;
+            build(s);
+          }
+
+          function pickIcon(defaultKey, packedKey) {
+            return buttonIcons[packedKey]
+              ? ICON_PACK[buttonIcons[packedKey]] || ICONS[defaultKey]
+              : ICONS[defaultKey];
+          }
+
+          if (confirming.stream)
+            draw(
+              controls.stream,
+              pickIcon('warn', 'control:stream'),
+              'Toque de novo',
+              s.streaming ? 'para ENCERRAR a live' : 'para entrar AO VIVO',
+              'confirm',
+              buttonImages['control:stream'],
+              pickIcon('warn', 'control:stream'),
+            );
+          else if (s.streaming)
+            draw(
+              controls.stream,
+              pickIcon('live', 'control:stream'),
+              'AO VIVO',
+              s.streamTime,
+              'live',
+              buttonImages['control:stream'],
+              pickIcon('live', 'control:stream'),
+            );
+          else
+            draw(
+              controls.stream,
+              pickIcon('play', 'control:stream'),
+              'Transmitir',
+              'fora do ar',
+              '',
+              buttonImages['control:stream'],
+              pickIcon('play', 'control:stream'),
+            );
+
+          if (confirming.record)
+            draw(
+              controls.record,
+              pickIcon('warn', 'control:record'),
+              'Toque de novo',
+              'para parar a gravação',
+              'confirm',
+              buttonImages['control:record'],
+              pickIcon('warn', 'control:record'),
+            );
+          else if (s.recording && s.recordPaused)
+            draw(
+              controls.record,
+              pickIcon('pause', 'control:record'),
+              'Pausada',
+              s.recordTime,
+              'paused',
+              buttonImages['control:record'],
+              pickIcon('pause', 'control:record'),
+            );
+          else if (s.recording)
+            draw(
+              controls.record,
+              pickIcon('rec', 'control:record'),
+              'Gravando',
+              s.recordTime,
+              'live',
+              buttonImages['control:record'],
+              pickIcon('rec', 'control:record'),
+            );
+          else
+            draw(
+              controls.record,
+              pickIcon('rec', 'control:record'),
+              'Gravar',
+              'parado',
+              '',
+              buttonImages['control:record'],
+              pickIcon('rec', 'control:record'),
+            );
+
+          if (s.recording && s.recordPaused)
+            draw(
+              controls.pause,
+              pickIcon('play', 'control:pause'),
+              'Retomar',
+              'gravação pausada',
+              'paused',
+              buttonImages['control:pause'],
+              pickIcon('play', 'control:pause'),
+            );
+          else
+            draw(
+              controls.pause,
+              pickIcon('pause', 'control:pause'),
+              'Pausar',
+              'gravação',
+              s.recording ? '' : 'off',
+              buttonImages['control:pause'],
+              pickIcon('pause', 'control:pause'),
+            );
+
+          var sceneList = s.scenes.slice();
+          if (sceneOrder.length > 0) {
+            sceneList.sort(function (a, b) {
+              var ia = sceneOrder.indexOf(a);
+              var ib = sceneOrder.indexOf(b);
+              if (ia < 0) ia = 9999;
+              if (ib < 0) ib = 9999;
+              return ia - ib;
+            });
+          }
+
+          sceneList.forEach(function (name) {
+            var on = name === s.currentScene;
+            var displayName = customSceneNames[name] || name;
+            draw(
+              sceneButtons[name],
+              pickIcon('scene', 'scene:' + name),
+              displayName,
+              on ? 'no ar' : '',
+              on ? 'active' : '',
+              buttonImages['scene:' + name],
+              pickIcon('scene', 'scene:' + name),
+            );
+          });
+
+          var audioList = s.audio.slice();
+          if (audioOrder.length > 0) {
+            audioList.sort(function (a, b) {
+              var ia = audioOrder.indexOf(a.name);
+              var ib = audioOrder.indexOf(b.name);
+              if (ia < 0) ia = 9999;
+              if (ib < 0) ib = 9999;
+              return ia - ib;
+            });
+          }
+
+          audioList.forEach(function (a) {
+            var displayName = customAudioNames[a.name] || a.name;
+            draw(
+              audioButtons[a.name],
+              a.muted
+                ? pickIcon('mute', 'audio:' + a.name)
+                : pickIcon('audio', 'audio:' + a.name),
+              displayName,
+              a.muted ? 'MUDO' : 'ligado',
+              a.muted ? 'muted' : 'on',
+              buttonImages['audio:' + a.name],
+              a.muted
+                ? pickIcon('mute', 'audio:' + a.name)
+                : pickIcon('audio', 'audio:' + a.name),
+              a.muted ? 0 : a.volume || 0,
+            );
+          });
+          visibilitySources.forEach(function (srcName) {
+            var key = 'vis:' + srcName;
+            if (visibilityButtons[key]) {
+              var visible = visibilityState[srcName] !== false;
+              draw(
+                visibilityButtons[key],
+                pickIcon('scene', 'scene:' + srcName),
+                srcName,
+                visible ? 'visível' : 'oculto',
+                visible ? 'on' : 'off',
+                buttonImages['source:' + srcName],
+                pickIcon('scene', 'scene:' + srcName),
+              );
+            }
+          });
+        }
+
+        if ('standalone' in window.navigator && !window.navigator.standalone)
+          $('hint').className = '';
+        bindSettingsControls();
+        loadCustomizations();
+        bindEditModeControls();
+        window.addEventListener(
+          'pageshow',
+          function () {
+            if (state) {
+              imageCollection = null;
+              paint();
+            }
+          },
+          false,
+        );
+        poll();
+      })();
+    </script>
+  </body>
 </html>

@@ -13,6 +13,7 @@ Apps como Stream Deck Mobile e Touch Portal pedem versões recentes do iOS. O OB
 - **Mudo** para o microfone, o áudio da área de trabalho e as capturas de áudio.
 - Iniciar ou encerrar a live e parar a gravação pedem **um segundo toque**, para evitar acidentes.
 - Os botões se atualizam sozinhos quando você muda algo direto no OBS.
+- A janela **Configurar imagens** personaliza os botões sem sair do deck; as imagens ficam separadas por coleção de cenas no `imagens_botoes.json`.
 - Se o OBS fechar, o deck avisa e reconecta sozinho quando ele voltar.
 - Sem dependências: só Python 3, sem `pip install`.
 
@@ -41,13 +42,15 @@ Apps como Stream Deck Mobile e Touch Portal pedem versões recentes do iOS. O OB
 
 5. **Abra no iPad:** digite esse endereço no Safari.
 
+6. **Personalize as teclas:** no deck, toque em **Configurar imagens** para abrir a janela modal. Escolha a coleção de cenas e carregue imagens para os botões desejados; depois toque em **Salvar imagens**. O arquivo `imagens_botoes.json` guarda as imagens no próprio repositório, separadas pela coleção do OBS. Aceita PNG, JPEG, GIF ou WebP de até 2 MiB por arquivo. O endereço `/configurar` também abre o deck diretamente nessa janela.
+
 Na primeira vez, o Windows pergunta se o Python pode usar a rede: permita em **redes privadas**.
 
 ### Dicas para o iPad
 
 - No Safari, toque em **Compartilhar → Adicionar à Tela de Início**. O deck passa a abrir em tela cheia, como um app.
 - Em **Ajustes → Tela e Brilho → Bloqueio Automático**, escolha **Nunca** para a tela não apagar no meio da live.
-- Deitado, o deck mostra 4 botões por linha; em pé, 3.
+- Deitado, o deck mostra até 5 botões por linha; em pé, 4 no tablet e 3 no celular.
 
 ## Configuração
 
@@ -83,7 +86,8 @@ iPad (Safari)  ──HTTP──▶  obs_deck.py (no PC)  ──WebSocket──�
 ```
 
 - `deck.html` é a página dos botões. Foi escrita só com JavaScript ES5, `XMLHttpRequest` e CSS simples, para funcionar nos Safaris antigos. Ela consulta o estado do OBS a cada segundo.
-- `obs_deck.py` serve a página e conversa com o OBS pelo protocolo obs-websocket v5. Usa um cliente WebSocket próprio, só com a biblioteca padrão do Python, e manda os pedidos em lote para responder rápido.
+- `obs_deck.py` serve as páginas e conversa com o OBS pelo protocolo obs-websocket v5. Usa um cliente WebSocket próprio, só com a biblioteca padrão do Python, e manda os pedidos em lote para responder rápido.
+- O modal **Configurar imagens** em `deck.html` permite escolher imagens; `imagens_botoes.json` guarda cada imagem como data URL, agrupada pelo nome da coleção de cenas do OBS.
 
 ## Segurança
 
@@ -95,6 +99,7 @@ Qualquer aparelho no seu Wi-Fi que abrir o endereço do deck consegue controlar 
 |---|---|
 | `obs_deck.py` | Servidor: ponte entre o iPad e o OBS |
 | `deck.html` | Página dos botões |
+| `imagens_botoes.json` | Imagens salvas, separadas por coleção do OBS |
 | `iniciar.bat` | Atalho para iniciar no Windows |
 | `config.exemplo.json` | Modelo do `config.json` |
 | `docs/` | Imagens do README |
