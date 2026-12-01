@@ -358,18 +358,44 @@ class OBS:
         }
 
     def has_lt_sources(self):
-        """Verifica se a cena atual possui fontes começando com 'LT |'."""
+        """Verifica se a cena atual possui fontes começando com 'LT |', incluindo dentro de grupos."""
         scene_name = self._last_scene
         if not scene_name:
-            return False
+            try:
+                self.state()
+            except ConnectionError:
+                return False
+            scene_name = self._last_scene
+            if not scene_name:
+                return False
         try:
             result = self.batch([("GetSceneItemList", {"sceneName": scene_name})])
         except ConnectionError:
             return False
         items = (result[0].get("responseData") or {}).get("sceneItems") or []
-        for item in items:
+
+        def check_item(item):
             source_name = item.get("sourceName")
             if source_name and source_name.startswith("LT |"):
+                return True
+            item_kind = (item.get("itemKind") or "").lower()
+            if item_kind in ("group", "group_scene_item", "source_group"):
+                group_item_id = item.get("sceneItemId")
+                try:
+                    gr = self.batch([("GetGroupSceneItemList", {
+                        "sceneName": scene_name,
+                        "groupSceneItemId": group_item_id,
+                    })])
+                except ConnectionError:
+                    return False
+                gitems = (gr[0].get("responseData") or {}).get("groupSceneItems") or []
+                for gi in gitems:
+                    if check_item(gi):
+                        return True
+            return False
+
+        for item in items:
+            if check_item(item):
                 return True
         return False
 
