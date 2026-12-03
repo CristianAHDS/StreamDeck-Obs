@@ -452,7 +452,8 @@ class OBS:
             print("toggleVisibility: grupo=%r kind=%r id=%r" % (group_name, item_kind, group_item_id))
             try:
                 group_result = self.batch([("GetGroupSceneItemList", {
-                    "sceneName": group_name,
+                    "sceneName": scene_name,
+                    "groupSceneItemId": group_item_id,
                 })])
             except Exception as e:
                 print("toggleVisibility: GetGroupSceneItemList falhou=%s" % str(e))
@@ -470,13 +471,15 @@ class OBS:
                 for attempt in range(2):
                     if attempt == 0:
                         payload = {
-                            "sceneName": group_name,
+                            "sceneName": scene_name,
+                            "groupSceneItemId": group_item_id,
                             "sceneItemId": inner_id,
                             "sceneItemEnabled": not current_enabled,
                         }
                     else:
                         payload = {
-                            "sceneName": group_name,
+                            "sceneName": scene_name,
+                            "groupSceneItemId": group_item_id,
                             "sceneItemId": str(inner_id),
                             "sceneItemEnabled": not current_enabled,
                         }
