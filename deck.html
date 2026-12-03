@@ -317,6 +317,17 @@
         opacity: 0.45;
         filter: grayscale(1);
       }
+      .btn.gc-geral .face {
+        background: linear-gradient(145deg, #4a2a2a 0%, #2c1d1d 100%);
+        border-color: #6a4a4a;
+      }
+      .btn.gc-geral .face.on {
+        background: linear-gradient(145deg, #2a4a2a 0%, #1c2d1d 100%);
+        border-color: #4a6a4a;
+      }
+      .btn.gc-geral .face.off {
+        border-color: #3a2a2a;
+      }
       .face.has-image {
         background-repeat: no-repeat;
         background-position: center;
@@ -3157,11 +3168,11 @@
           visibilityButtons = {};
           visibilityState = {};
 
-          function addVisibilityButton(srcName) {
+          function addVisibilityButton(srcName, extraClass) {
             var key = 'vis:' + srcName;
             if (visibilityButtons[key]) return;
             visibilityState[srcName] = true;
-            visibilityButtons[key] = makeButton(visEl, function () {
+            var btn = makeButton(visEl, function () {
               visibilityState[srcName] = !visibilityState[srcName];
               paint();
               request(
@@ -3178,11 +3189,26 @@
                 },
               );
             });
+            if (extraClass) btn.outer.classList.add(extraClass);
+            return btn;
           }
 
-          visibilitySources.forEach(function (srcName) {
-            addVisibilityButton(srcName);
-          });
+          // GC Geral em primeiro, com cor diferente
+          addVisibilityButton('GC Geral', 'gc-geral');
+
+          // Carrega as fontes da cena GC GERAL independentemente da cena ativa
+          request(
+            'GET',
+            '/api/visibility-sources?scene=' + encodeURIComponent('GC GERAL'),
+            null,
+            function (data) {
+              if (data && data.sources) {
+                data.sources.forEach(function (s) {
+                  addVisibilityButton(s.sourceName);
+                });
+              }
+            },
+          );
 
           // Carrega as fontes da cena GC LOWER independentemente da cena ativa
           request(
