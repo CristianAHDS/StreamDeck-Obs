@@ -3196,6 +3196,11 @@
           // GC Geral em primeiro, com cor diferente
           addVisibilityButton('GC Geral', 'gc-geral');
 
+          // Itens fixos da lista de visibilidade
+          visibilitySources.forEach(function (srcName) {
+            addVisibilityButton(srcName);
+          });
+
           // Carrega as fontes da cena GC GERAL independentemente da cena ativa
           request(
             'GET',
