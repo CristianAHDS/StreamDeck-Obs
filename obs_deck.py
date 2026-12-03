@@ -538,12 +538,74 @@ class OBS:
 
         return None, None
 
+    def _toggle_gc_geral(self):
+        """Alterna a visibilidade de TODAS as fontes da cena '**GC GERAL'."""
+        scene_name = "**GC GERAL"
+        print("toggleGCGeral: cena_alvo=%r" % scene_name)
+        try:
+            scene_result = self.batch([("GetSceneItemList", {"sceneName": scene_name})])
+        except Exception as e:
+            print("toggleGCGeral: GetSceneItemList falhou para cena=%r: %s" % (scene_name, str(e)))
+            return None, "erro ao listar itens da cena %s: %s" % (scene_name, str(e))
+
+        scene_data = scene_result[0].get("responseData") or {}
+        items = scene_data.get("sceneItems") or []
+        print("toggleGCGeral: cena=%r itens=%d" % (scene_name, len(items)))
+
+        if not items:
+            return None, "nenhuma fonte encontrada na cena '%s'" % scene_name
+
+        # Determina estado atual: se qualquer fonte estiver visível, considera ligado
+        any_enabled = any(bool(it.get("sceneItemEnabled")) for it in items if it.get("sourceName"))
+        new_enabled = not any_enabled
+        print("toggleGCGeral: estado_atual_qualquer_visivel=%r novo_estado=%r" % (any_enabled, new_enabled))
+
+        for it in items:
+            source_name = it.get("sourceName")
+            if not source_name:
+                continue
+            item_id = int(it.get("sceneItemId"))
+            for attempt in range(2):
+                if attempt == 0:
+                    payload = {
+                        "sceneName": scene_name,
+                        "sceneItemId": item_id,
+                        "sceneItemEnabled": new_enabled,
+                    }
+                else:
+                    payload = {
+                        "sceneName": scene_name,
+                        "sceneItemId": str(item_id),
+                        "sceneItemEnabled": new_enabled,
+                    }
+                print("toggleGCGeral: tentativa %d com %r" % (attempt + 1, payload))
+                try:
+                    results = self.batch([("SetSceneItemEnabled", payload)])
+                    status = results[0]["requestStatus"]
+                except Exception as e:
+                    print("toggleGCGeral: SetSceneItemEnabled falhou=%s" % str(e))
+                    continue
+                print("toggleGCGeral: SetSceneItemEnabled resultado=%r" % status)
+                if status.get("result"):
+                    break
+                print("toggleGCGeral: SetSceneItemEnabled recusado: %s" % status.get("comment"))
+
+        return True, None
+
     def toggleVisibility(self, sourceName):
         """Alterna a visibilidade (enabled) de uma fonte, procurando em todas as cenas."""
         scene_name = self.state_cache_scene()
         print("toggleVisibility: cena_atual=%r sourceName=%r" % (scene_name, sourceName))
         if not scene_name:
             return "nenhuma cena conhecida ainda; abra o deck para sincronizar com o OBS"
+
+        # Tratamento especial para GC Geral: alterna TODAS as fontes da cena **GC GERAL
+        if sourceName == "GC Geral":
+            ok, err = self._toggle_gc_geral()
+            if ok:
+                return None
+            if err:
+                return err
 
         # Primeiro tenta na cena atual
         ok, err = self._toggle_item_in_scene(scene_name, sourceName)
@@ -637,6 +699,22 @@ def get_visibility(obs, source_name):
     print("get_visibility: cena_atual=%r sourceName=%r" % (scene_name, source_name))
     if not scene_name:
         return None, "nenhuma cena conhecida ainda; abra o deck para sincronizar com o OBS"
+
+    # Tratamento especial para GC Geral: retorna se qualquer fonte da cena **GC GERAL está visível
+    if source_name == "GC Geral":
+        gc_scene = "**GC GERAL"
+        print("get_visibility: gc_geral_alvo=%r" % gc_scene)
+        try:
+            scene_result = obs.batch([("GetSceneItemList", {"sceneName": gc_scene})])
+        except Exception as e:
+            print("get_visibility: gc_geral GetSceneItemList falhou=%s" % str(e))
+            return None, "erro ao listar itens da cena %s: %s" % (gc_scene, str(e))
+
+        scene_data = scene_result[0].get("responseData") or {}
+        items = scene_data.get("sceneItems") or []
+        any_enabled = any(bool(it.get("sceneItemEnabled")) for it in items if it.get("sourceName"))
+        print("get_visibility: gc_geral itens=%d qualquer_visivel=%r" % (len(items), any_enabled))
+        return any_enabled, None
 
     # Primeiro tenta na cena atual
     visible, err = obs._find_visibility_in_scene(scene_name, source_name)

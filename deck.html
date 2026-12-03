@@ -3214,6 +3214,18 @@
             var extraClass = srcName === 'GC Geral' ? 'gc-geral' : '';
             addVisibilityButton(srcName, extraClass);
           });
+          // Sincroniza estado inicial do GC Geral com o OBS
+          request(
+            'GET',
+            '/api/visibility?name=' + encodeURIComponent('GC Geral'),
+            null,
+            function (data) {
+              if (data && typeof data.visible === 'boolean') {
+                visibilityState['GC Geral'] = data.visible;
+                paint();
+              }
+            },
+          );
           visTitle.className = '';
           $('visibility').style.display = '';
 
