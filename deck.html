@@ -3198,55 +3198,36 @@
             var extraClass = srcName === 'GC Geral' ? 'gc-geral' : '';
             addVisibilityButton(srcName, extraClass);
           });
+          visTitle.className = '';
+          $('visibility').style.display = '';
 
-          // Sincroniza o estado inicial de cada fonte com o estado real do OBS
-          var pendingVisibility = visibilitySources.slice();
-          function syncNextVisibility() {
-            if (pendingVisibility.length === 0) {
-              // Carrega as fontes da cena GC GERAL independentemente da cena ativa
-              request(
-                'GET',
-                '/api/visibility-sources?scene=' + encodeURIComponent('GC GERAL'),
-                null,
-                function (data) {
-                  if (data && data.sources) {
-                    data.sources.forEach(function (s) {
-                      addVisibilityButton(s.sourceName);
-                    });
-                  }
-                },
-              );
-              // Carrega as fontes da cena GC LOWER independentemente da cena ativa
-              request(
-                'GET',
-                '/api/visibility-sources?scene=' + encodeURIComponent('GC LOWER'),
-                null,
-                function (data) {
-                  if (data && data.sources) {
-                    data.sources.forEach(function (s) {
-                      addVisibilityButton(s.sourceName);
-                    });
-                  }
-                  visTitle.className = '';
-                  $('visibility').style.display = '';
-                },
-              );
-              return;
-            }
-            var srcName = pendingVisibility.shift();
-            request(
-              'GET',
-              '/api/visibility?name=' + encodeURIComponent(srcName),
-              null,
-              function (data) {
-                if (data && typeof data.visible === 'boolean') {
-                  visibilityState[srcName] = data.visible;
-                }
-                syncNextVisibility();
-              },
-            );
-          }
-          syncNextVisibility();
+          // Carrega as fontes da cena GC GERAL independentemente da cena ativa
+          request(
+            'GET',
+            '/api/visibility-sources?scene=' + encodeURIComponent('GC GERAL'),
+            null,
+            function (data) {
+              if (data && data.sources) {
+                data.sources.forEach(function (s) {
+                  addVisibilityButton(s.sourceName);
+                });
+              }
+            },
+          );
+
+          // Carrega as fontes da cena GC LOWER independentemente da cena ativa
+          request(
+            'GET',
+            '/api/visibility-sources?scene=' + encodeURIComponent('GC LOWER'),
+            null,
+            function (data) {
+              if (data && data.sources) {
+                data.sources.forEach(function (s) {
+                  addVisibilityButton(s.sourceName);
+                });
+              }
+            },
+          );
         }
 
         function paint() {
