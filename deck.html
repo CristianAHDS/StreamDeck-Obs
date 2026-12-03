@@ -1391,7 +1391,7 @@
         var buttonIcons = {};
         var visibilityButtons = {};
         var visibilityState = {};
-        var visibilitySources = ['LT | EDITÁVEL', 'LT | ABERTURA'];
+        var visibilitySources = ['GC Geral', 'LT | EDITÁVEL', 'LT | ABERTURA'];
         var settingsCollection = '';
         var settingsImages = {};
         var settingsManualScenes = [];
@@ -3193,12 +3193,10 @@
             return btn;
           }
 
-          // GC Geral em primeiro, com cor diferente
-          addVisibilityButton('GC Geral', 'gc-geral');
-
-          // Itens fixos da lista de visibilidade
+          // GC Geral em primeiro (mesma lista dos outros botoes, com classe de cor diferente)
           visibilitySources.forEach(function (srcName) {
-            addVisibilityButton(srcName);
+            var extraClass = srcName === 'GC Geral' ? 'gc-geral' : '';
+            addVisibilityButton(srcName, extraClass);
           });
 
           // Carrega as fontes da cena GC GERAL independentemente da cena ativa
@@ -3442,21 +3440,21 @@
               a.muted ? 0 : a.volume || 0,
             );
           });
-          for (var key in visibilityButtons) {
-            if (!Object.prototype.hasOwnProperty.call(visibilityButtons, key))
-              continue;
-            var srcName = key.slice(4);
-            var visible = visibilityState[srcName] !== false;
-            draw(
-              visibilityButtons[key],
-              pickIcon('scene', 'scene:' + srcName),
-              srcName,
-              visible ? 'visível' : 'oculto',
-              visible ? 'on' : 'off',
-              buttonImages['source:' + srcName],
-              pickIcon('scene', 'scene:' + srcName),
-            );
-          }
+          visibilitySources.forEach(function (srcName) {
+            var key = 'vis:' + srcName;
+            if (visibilityButtons[key]) {
+              var visible = visibilityState[srcName] !== false;
+              draw(
+                visibilityButtons[key],
+                pickIcon('scene', 'scene:' + srcName),
+                srcName,
+                visible ? 'visível' : 'oculto',
+                visible ? 'on' : 'off',
+                buttonImages['source:' + srcName],
+                pickIcon('scene', 'scene:' + srcName),
+              );
+            }
+          });
         }
 
         if ('standalone' in window.navigator && !window.navigator.standalone)
