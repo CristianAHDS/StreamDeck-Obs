@@ -99,7 +99,7 @@ class VisibilityTests(unittest.TestCase):
                         "isGroup": True,
                     }]}})
                 elif request_type == "GetGroupSceneItemList":
-                    if data == {"sceneName": "GC LOWER"}:
+                    if data == {"sceneName": "Cena", "groupSceneItemId": 7}:
                         results.append({"responseData": {"sceneItems": [{
                             "sourceName": "LT | EDITÁVEL",
                             "sceneItemId": 12,
@@ -122,9 +122,10 @@ class VisibilityTests(unittest.TestCase):
         error = obs.toggleVisibility("LT | EDITÁVEL")
 
         self.assertIsNone(error)
-        self.assertIn(("GetGroupSceneItemList", {"sceneName": "GC LOWER"}), calls)
+        self.assertIn(("GetGroupSceneItemList", {"sceneName": "Cena", "groupSceneItemId": 7}), calls)
         self.assertIn(("SetSceneItemEnabled", {
-            "sceneName": "GC LOWER",
+            "sceneName": "Cena",
+            "groupSceneItemId": 7,
             "sceneItemId": 12,
             "sceneItemEnabled": False,
         }), calls)
