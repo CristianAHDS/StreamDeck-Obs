@@ -1380,7 +1380,7 @@
         var buttonIcons = {};
         var visibilityButtons = {};
         var visibilityState = {};
-        var visibilitySources = [];
+        var visibilitySources = ['LT | EDITÁVEL', 'LT | ABERTURA'];
         var settingsCollection = '';
         var settingsImages = {};
         var settingsManualScenes = [];
@@ -1488,20 +1488,9 @@
                 data = JSON.parse(x.responseText);
               } catch (e) {
                 data = null;
-                console.log('request: JSON parse error for %s: %s' % [path, e]);
               }
-            } else {
-              console.log('request: %s %s returned status %d' % [method, path, x.status]);
             }
             done(data);
-          };
-          x.onerror = function () {
-            console.log('request: %s %s network error' % [method, path]);
-            done(null);
-          };
-          x.ontimeout = function () {
-            console.log('request: %s %s timeout' % [method, path]);
-            done(null);
           };
           if (body) x.setRequestHeader('Content-Type', 'application/json');
           x.send(body ? JSON.stringify(body) : null);
@@ -3100,17 +3089,6 @@
           sceneButtons = {};
           audioButtons = {};
 
-          console.log('build: chamando /api/has-lt-sources');
-          request('GET', '/api/has-lt-sources', null, function (data) {
-            console.log('build: resposta /api/has-lt-sources:', data);
-            if (data && data.hasLtSources) {
-              visibilitySources = ['LT | EDITÁVEL', 'LT | ABERTURA', 'LT | WPP', 'LT | TRÂNSITO', 'LT | TEMPO', 'LT | POLICIA', 'LT | MEMORIAS', 'LT | MINUTO SAUDE', 'LT | MINUTO PET', 'LT | GIRO ZONA SUL', 'LT | GIRO', 'LT | ESPORTE', 'LT | DIRETO DA REDAÇÃO', 'LT | DIA NA HISTORIA', 'LT | CORRESPONDENTE', 'LT | CULTURA'];
-              rebuildVisibility();
-            } else {
-              $('visibility').style.display = 'none';
-            }
-          });
-
           var sceneList = s.scenes.slice();
           if (sceneOrder.length > 0) {
             sceneList.sort(function (a, b) {
@@ -3175,17 +3153,13 @@
 
           var visEl = $('visibility');
           var visTitle = $('visibilityTitle');
-          rebuildVisibility();
-          visTitle.className = '';
-        }
-
-        function rebuildVisibility() {
-          var visEl = $('visibility');
           visEl.innerHTML = '';
           visibilityButtons = {};
           visibilityState = {};
-          visibilitySources.forEach(function (srcName) {
+
+          function addVisibilityButton(srcName) {
             var key = 'vis:' + srcName;
+            if (visibilityButtons[key]) return;
             visibilityState[srcName] = true;
             visibilityButtons[key] = makeButton(visEl, function () {
               visibilityState[srcName] = !visibilityState[srcName];
@@ -3204,8 +3178,27 @@
                 },
               );
             });
+          }
+
+          visibilitySources.forEach(function (srcName) {
+            addVisibilityButton(srcName);
           });
-          $('visibility').style.display = visibilitySources.length > 0 ? '' : 'none';
+
+          // Carrega as fontes da cena GC LOWER independentemente da cena ativa
+          request(
+            'GET',
+            '/api/visibility-sources?scene=' + encodeURIComponent('GC LOWER'),
+            null,
+            function (data) {
+              if (data && data.sources) {
+                data.sources.forEach(function (s) {
+                  addVisibilityButton(s.sourceName);
+                });
+              }
+              visTitle.className = '';
+              $('visibility').style.display = '';
+            },
+          );
         }
 
         function paint() {
@@ -3421,7 +3414,7 @@
           visibilitySources.forEach(function (srcName) {
             var key = 'vis:' + srcName;
             if (visibilityButtons[key]) {
-              var visible = visibilityState[srcName] === false;
+              var visible = visibilityState[srcName] !== false;
               draw(
                 visibilityButtons[key],
                 pickIcon('scene', 'scene:' + srcName),

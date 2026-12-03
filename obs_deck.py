@@ -357,59 +357,6 @@ class OBS:
             "audio": audio,
         }
 
-    def has_lt_sources(self):
-        """Verifica se a cena atual possui fontes começando com 'LT |', incluindo dentro de grupos."""
-        scene_name = self._last_scene
-        if not scene_name:
-            try:
-                self.state()
-            except ConnectionError:
-                return False
-            scene_name = self._last_scene
-            if not scene_name:
-                return False
-        print("has_lt_sources: cena_atual=%r" % scene_name)
-        try:
-            result = self.batch([("GetSceneItemList", {"sceneName": scene_name})])
-        except ConnectionError as e:
-            print("has_lt_sources: GetSceneItemList falhou=%s" % str(e))
-            return False
-        items = (result[0].get("responseData") or {}).get("sceneItems") or []
-        print("has_lt_sources: itens na cena=%d" % len(items))
-        for it in items:
-            print("has_lt_sources: item=%r kind=%r" % (it.get("sourceName"), it.get("itemKind")))
-
-        def check_item(item):
-            source_name = item.get("sourceName")
-            if source_name and source_name.startswith("LT |"):
-                print("has_lt_sources: encontrou LT | direto=%r" % source_name)
-                return True
-            item_kind = (item.get("itemKind") or "").lower()
-            if item_kind in ("group", "group_scene_item", "source_group"):
-                group_item_id = item.get("sceneItemId")
-                print("has_lt_sources: grupo=%r id=%r" % (source_name, group_item_id))
-                try:
-                    gr = self.batch([("GetGroupSceneItemList", {
-                        "sceneName": scene_name,
-                        "groupSceneItemId": group_item_id,
-                    })])
-                except ConnectionError as e:
-                    print("has_lt_sources: GetGroupSceneItemList falhou=%s" % str(e))
-                    return False
-                gitems = (gr[0].get("responseData") or {}).get("groupSceneItems") or []
-                print("has_lt_sources: itens no grupo=%d" % len(gitems))
-                for gi in gitems:
-                    print("has_lt_sources: grupo item=%r kind=%r" % (gi.get("sourceName"), gi.get("itemKind")))
-                    if check_item(gi):
-                        return True
-            return False
-
-        for item in items:
-            if check_item(item):
-                return True
-        print("has_lt_sources: nenhum LT | encontrado na cena=%r" % scene_name)
-        return False
-
     def action(self, kind, name=None):
         """Executa um botão. Devolve a mensagem de erro do OBS, ou None se deu certo."""
         if kind == "scene":
@@ -465,105 +412,54 @@ class OBS:
         if target:
             item_id = int(target.get("sceneItemId"))
             current_enabled = bool(target.get("sceneItemEnabled"))
-            item_kind = (target.get("itemKind") or "").lower()
-            print("toggleVisibility: encontrado direto em %r, sceneItemId=%r enabled=%r kind=%r" % (scene_name, item_id, current_enabled, item_kind))
-
-            if item_kind in ("group", "group_scene_item", "source_group"):
-                # Item e um grupo; tenta SetItemEnabled primeiro, depois SetGroupItemEnabled
-                for attempt in range(2):
+            print("toggleVisibility: encontrado direto em %r, sceneItemId=%r enabled=%r" % (scene_name, item_id, current_enabled))
+            # Tenta SetItemEnabled com sceneItemId como int
+            for attempt in range(2):
+                if attempt == 0:
                     payload = {
                         "sceneName": scene_name,
-                        "sceneItemId": item_id if attempt == 0 else str(item_id),
+                        "sceneItemId": item_id,
                         "sceneItemEnabled": not current_enabled,
                     }
-                    print("toggleVisibility: tentativa %d SetItemEnabled(grupo) com %r" % (attempt + 1, payload))
-                    try:
-                        results = self.batch([("SetItemEnabled", payload)])
-                        status = results[0]["requestStatus"]
-                    except Exception as e:
-                        print("toggleVisibility: SetItemEnabled(grupo) falhou=%s" % str(e))
-                        continue
-                    print("toggleVisibility: SetItemEnabled(grupo) resultado=%r" % status)
-                    if status.get("result"):
-                        print("toggleVisibility: SetItemEnabled(grupo) funcionou!")
-                        return True, None
-                    print("toggleVisibility: SetItemEnabled(grupo) recusado: %s" % status.get("comment"))
-
-                # Fallback para SetGroupItemEnabled dentro do proprio grupo
-                try:
-                    gr = self.batch([("GetGroupSceneItemList", {
-                        "sceneName": scene_name,
-                        "groupSceneItemId": item_id,
-                    })])
-                except Exception as e:
-                    print("toggleVisibility: GetGroupSceneItemList falhou=%s" % str(e))
                 else:
-                    gitems = (gr[0].get("responseData") or {}).get("groupSceneItems") or []
-                    for gi in gitems:
-                        gi_name = gi.get("sourceName")
-                        if gi_name and self._normalize_name(gi_name) == self._normalize_name(source_name):
-                            gi_id = int(gi.get("sceneItemId"))
-                            gi_enabled = bool(gi.get("sceneItemEnabled"))
-                            for attempt in range(2):
-                                payload = {
-                                    "sceneName": scene_name,
-                                    "groupSceneItemId": item_id if attempt == 0 else str(item_id),
-                                    "sceneItemId": gi_id if attempt == 0 else str(gi_id),
-                                    "sceneItemEnabled": not gi_enabled,
-                                }
-                                print("toggleVisibility: tentativa %d SetGroupItemEnabled com %r" % (attempt + 1, payload))
-                                try:
-                                    results = self.batch([("SetGroupItemEnabled", payload)])
-                                    status = results[0]["requestStatus"]
-                                except Exception as e:
-                                    print("toggleVisibility: SetGroupItemEnabled falhou=%s" % str(e))
-                                    continue
-                                print("toggleVisibility: SetGroupItemEnabled resultado=%r" % status)
-                                if status.get("result"):
-                                    print("toggleVisibility: SetGroupItemEnabled funcionou!")
-                                    return True, None
-                                print("toggleVisibility: SetGroupItemEnabled recusado: %s" % status.get("comment"))
-                            break
-            else:
-                # Item direto na cena (nao e grupo)
-                for attempt in range(2):
+                    # Tenta com sceneItemId como string (algumas versões do obs-websocket esperam string)
                     payload = {
                         "sceneName": scene_name,
-                        "sceneItemId": item_id if attempt == 0 else str(item_id),
+                        "sceneItemId": str(item_id),
                         "sceneItemEnabled": not current_enabled,
                     }
-                    print("toggleVisibility: tentativa %d SetItemEnabled(direto) com %r" % (attempt + 1, payload))
-                    try:
-                        results = self.batch([("SetItemEnabled", payload)])
-                        status = results[0]["requestStatus"]
-                    except Exception as e:
-                        print("toggleVisibility: SetItemEnabled(direto) falhou=%s" % str(e))
-                        continue
-                    print("toggleVisibility: SetItemEnabled(direto) resultado=%r" % status)
-                    if status.get("result"):
-                        print("toggleVisibility: SetItemEnabled(direto) funcionou!")
-                        return True, None
-                    print("toggleVisibility: SetItemEnabled(direto) recusado: %s" % status.get("comment"))
+                print("toggleVisibility: tentativa %d com %r" % (attempt + 1, payload))
+                try:
+                    results = self.batch([("SetSceneItemEnabled", payload)])
+                    status = results[0]["requestStatus"]
+                except Exception as e:
+                    print("toggleVisibility: SetSceneItemEnabled falhou=%s" % str(e))
+                    continue
+                print("toggleVisibility: SetSceneItemEnabled resultado=%r" % status)
+                if status.get("result"):
+                    print("toggleVisibility: SetSceneItemEnabled funcionou!")
+                    return True, None
+                print("toggleVisibility: SetSceneItemEnabled recusado: %s" % status.get("comment"))
 
-        # Procura dentro de grupos (para itens que nao aparecem direto na lista da cena)
+        # Procura dentro de grupos
         for item in items:
             item_kind = (item.get("itemKind") or "").lower()
-            if item_kind not in ("group", "group_scene_item", "source_group"):
+            is_group = item_kind in ("group", "group_scene_item", "source_group") or bool(item.get("isGroup"))
+            if not is_group:
                 continue
             group_item_id = item.get("sceneItemId")
             group_name = item.get("sourceName") or item.get("groupName") or ""
             print("toggleVisibility: grupo=%r kind=%r id=%r" % (group_name, item_kind, group_item_id))
             try:
                 group_result = self.batch([("GetGroupSceneItemList", {
-                    "sceneName": scene_name,
-                    "groupSceneItemId": group_item_id,
+                    "sceneName": group_name,
                 })])
             except Exception as e:
                 print("toggleVisibility: GetGroupSceneItemList falhou=%s" % str(e))
                 continue
 
             group_data = group_result[0].get("responseData") or {}
-            group_items = group_data.get("groupSceneItems") or []
+            group_items = group_data.get("groupSceneItems") or group_data.get("sceneItems") or []
             group_names = [it.get("sourceName") for it in group_items if it.get("sourceName")]
             print("toggleVisibility: fontes no grupo %r: %s" % (group_name, group_names))
             inner_target = self._find_item_in_list(group_items, source_name)
@@ -572,24 +468,70 @@ class OBS:
                 current_enabled = bool(inner_target.get("sceneItemEnabled"))
                 print("toggleVisibility: encontrado no grupo %r, inner_id=%r enabled=%r" % (group_name, inner_id, current_enabled))
                 for attempt in range(2):
-                    payload = {
-                        "sceneName": scene_name,
-                        "groupSceneItemId": group_item_id if attempt == 0 else str(group_item_id),
-                        "sceneItemId": inner_id if attempt == 0 else str(inner_id),
-                        "sceneItemEnabled": not current_enabled,
-                    }
-                    print("toggleVisibility: tentativa %d SetGroupItemEnabled(grupo) com %r" % (attempt + 1, payload))
+                    if attempt == 0:
+                        payload = {
+                            "sceneName": group_name,
+                            "sceneItemId": inner_id,
+                            "sceneItemEnabled": not current_enabled,
+                        }
+                    else:
+                        payload = {
+                            "sceneName": group_name,
+                            "sceneItemId": str(inner_id),
+                            "sceneItemEnabled": not current_enabled,
+                        }
+                    print("toggleVisibility: tentativa %d com %r" % (attempt + 1, payload))
                     try:
-                        results = self.batch([("SetGroupItemEnabled", payload)])
+                        results = self.batch([("SetSceneItemEnabled", payload)])
                         status = results[0]["requestStatus"]
                     except Exception as e:
-                        print("toggleVisibility: SetGroupItemEnabled(grupo) falhou=%s" % str(e))
+                        print("toggleVisibility: SetSceneItemEnabled grupo falhou=%s" % str(e))
                         continue
-                    print("toggleVisibility: SetGroupItemEnabled(grupo) resultado=%r" % status)
+                    print("toggleVisibility: SetSceneItemEnabled grupo resultado=%r" % status)
                     if status.get("result"):
-                        print("toggleVisibility: SetGroupItemEnabled(grupo) funcionou!")
+                        print("toggleVisibility: SetSceneItemEnabled grupo funcionou!")
                         return True, None
-                    print("toggleVisibility: SetGroupItemEnabled(grupo) recusado: %s" % status.get("comment"))
+                    print("toggleVisibility: SetSceneItemEnabled grupo recusado: %s" % status.get("comment"))
+
+        return None, None
+
+    def _find_visibility_in_scene(self, scene_name, source_name):
+        """Busca o estado de visibilidade (enabled) de source_name em scene_name (direto ou dentro de grupo).
+        Retorna (visible_bool, error_string). visible_bool é None quando não encontrado."""
+        try:
+            scene_result = self.batch([("GetSceneItemList", {"sceneName": scene_name})])
+        except Exception as e:
+            print("get_visibility: GetSceneItemList falhou para cena=%r: %s" % (scene_name, str(e)))
+            return None, "erro ao listar itens da cena %s: %s" % (scene_name, str(e))
+
+        scene_data = scene_result[0].get("responseData") or {}
+        items = scene_data.get("sceneItems") or []
+
+        # Procura direto na cena
+        target = self._find_item_in_list(items, source_name)
+        if target:
+            return bool(target.get("sceneItemEnabled")), None
+
+        # Procura dentro de grupos
+        for item in items:
+            item_kind = (item.get("itemKind") or "").lower()
+            is_group = item_kind in ("group", "group_scene_item", "source_group") or bool(item.get("isGroup"))
+            if not is_group:
+                continue
+            group_item_id = item.get("sceneItemId")
+            group_name = item.get("sourceName") or item.get("groupName") or ""
+            try:
+                group_result = self.batch([("GetGroupSceneItemList", {
+                    "sceneName": group_name,
+                })])
+            except Exception as e:
+                print("get_visibility: GetGroupSceneItemList falhou=%s" % str(e))
+                continue
+            group_data = group_result[0].get("responseData") or {}
+            group_items = group_data.get("groupSceneItems") or group_data.get("sceneItems") or []
+            inner_target = self._find_item_in_list(group_items, source_name)
+            if inner_target:
+                return bool(inner_target.get("sceneItemEnabled")), None
 
         return None, None
 
@@ -683,6 +625,48 @@ class OBS:
         }
 
 
+def get_visibility(obs, source_name):
+    """Busca o estado de visibilidade (enabled) de source_name em todas as cenas do OBS.
+    Retorna (visible_bool, error_string). visible_bool é None quando não encontrado."""
+    if not isinstance(obs, OBS):
+        return None, "objeto OBS inválido"
+    scene_name = obs.state_cache_scene()
+    print("get_visibility: cena_atual=%r sourceName=%r" % (scene_name, source_name))
+    if not scene_name:
+        return None, "nenhuma cena conhecida ainda; abra o deck para sincronizar com o OBS"
+
+    # Primeiro tenta na cena atual
+    visible, err = obs._find_visibility_in_scene(scene_name, source_name)
+    if visible is not None:
+        return visible, None
+    if err:
+        return None, err
+
+    # Se não encontrou, procura em todas as cenas listadas
+    print("get_visibility: procurando em todas as cenas...")
+    try:
+        scenes_result = obs.batch([("GetSceneList", None)])
+    except Exception as e:
+        return None, "erro ao listar cenas: %s" % str(e)
+
+    scenes_data = scenes_result[0].get("responseData") or {}
+    all_scenes = scenes_data.get("scenes") or []
+    print("get_visibility: total cenas=%d" % len(all_scenes))
+
+    for s in all_scenes:
+        s_name = s.get("sceneName")
+        if not s_name or s_name == scene_name:
+            continue
+        print("get_visibility: testando cena=%r" % s_name)
+        visible, err = obs._find_visibility_in_scene(s_name, source_name)
+        if visible is not None:
+            return visible, None
+        if err:
+            return None, err
+
+    return None, "fonte '%s' não encontrada em nenhuma cena" % source_name
+
+
 class Handler(BaseHTTPRequestHandler):
     obs = None  # definido em main()
 
@@ -730,15 +714,50 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(perfis_publicos)
             except Exception as e:
                 self._json({"error": str(e)}, 500)
-        elif path == "/api/has-lt-sources":
+        elif path == "/api/visibility":
             try:
-                if Handler.obs is not None:
-                    has = Handler.obs.has_lt_sources()
-                    self._json({"ok": True, "hasLtSources": has})
-                else:
-                    self._json({"error": "OBS não conectado"}, 400)
+                name = (parse_qs(parsed.query).get("name") or [""])[0]
+                if not isinstance(name, str) or not name.strip():
+                    raise ValueError("parâmetro 'name' é obrigatório")
+                if Handler.obs is None:
+                    return self._json({"error": "OBS não conectado"}, 400)
+                visible, error = get_visibility(Handler.obs, name.strip())
+                if error:
+                    return self._json({"error": error}, 400)
+                return self._json({"source": name.strip(), "visible": visible})
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
             except Exception as e:
-                self._json({"error": str(e)}, 500)
+                return self._json({"error": str(e)}, 500)
+        elif path == "/api/visibility-sources":
+            try:
+                scene = (parse_qs(parsed.query).get("scene") or [""])[0]
+                if not isinstance(scene, str) or not scene.strip():
+                    raise ValueError("parâmetro 'scene' é obrigatório")
+                if Handler.obs is None:
+                    return self._json({"error": "OBS não conectado"}, 400)
+                try:
+                    result = Handler.obs.batch([("GetSceneItemList", {"sceneName": scene.strip()})])
+                except Exception as e:
+                    return self._json({"error": "erro ao listar itens da cena %s: %s" % (scene, str(e))}, 500)
+                data = result[0].get("responseData") or {}
+                items = data.get("sceneItems") or []
+                sources = []
+                for it in items:
+                    sname = it.get("sourceName")
+                    if not sname:
+                        continue
+                    sources.append({
+                        "sourceName": sname,
+                        "sceneItemId": it.get("sceneItemId"),
+                        "visible": bool(it.get("sceneItemEnabled")),
+                        "isGroup": (it.get("itemKind") or "").lower() in ("group", "group_scene_item", "source_group"),
+                    })
+                return self._json({"scene": scene.strip(), "sources": sources})
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+            except Exception as e:
+                return self._json({"error": str(e)}, 500)
         else:
             self._send(404, b"Not found", "text/plain")
 
