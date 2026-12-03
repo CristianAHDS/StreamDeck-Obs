@@ -3442,21 +3442,21 @@
               a.muted ? 0 : a.volume || 0,
             );
           });
-          visibilitySources.forEach(function (srcName) {
-            var key = 'vis:' + srcName;
-            if (visibilityButtons[key]) {
-              var visible = visibilityState[srcName] !== false;
-              draw(
-                visibilityButtons[key],
-                pickIcon('scene', 'scene:' + srcName),
-                srcName,
-                visible ? 'visível' : 'oculto',
-                visible ? 'on' : 'off',
-                buttonImages['source:' + srcName],
-                pickIcon('scene', 'scene:' + srcName),
-              );
-            }
-          });
+          for (var key in visibilityButtons) {
+            if (!Object.prototype.hasOwnProperty.call(visibilityButtons, key))
+              continue;
+            var srcName = key.slice(4);
+            var visible = visibilityState[srcName] !== false;
+            draw(
+              visibilityButtons[key],
+              pickIcon('scene', 'scene:' + srcName),
+              srcName,
+              visible ? 'visível' : 'oculto',
+              visible ? 'on' : 'off',
+              buttonImages['source:' + srcName],
+              pickIcon('scene', 'scene:' + srcName),
+            );
+          }
         }
 
         if ('standalone' in window.navigator && !window.navigator.standalone)
