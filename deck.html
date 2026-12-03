@@ -3190,6 +3190,22 @@
               );
             });
             if (extraClass) btn.outer.classList.add(extraClass);
+            // Desenha imediatamente para nao ficar vazio
+            var visible = visibilityState[srcName] !== false;
+            var iconHtml =
+              buttonIcons['scene:' + srcName]
+                ? ICON_PACK[buttonIcons['scene:' + srcName]] ||
+                  ICONS['scene']
+                : ICONS['scene'];
+            draw(
+              btn,
+              iconHtml,
+              srcName,
+              visible ? 'visível' : 'oculto',
+              visible ? 'on' : 'off',
+              buttonImages['source:' + srcName],
+              iconHtml,
+            );
             return btn;
           }
 
